@@ -113,6 +113,7 @@ def smaller(source, scenario):
     lines = source.splitlines(keepends=True)
     if not actions:
         for titles in re.finditer(r'Segments\(titles: (\[[^\]]*\]), binding: \$(\w+)\)', source):
+            yield "Segments()\n", scenario
             selection = re.search(rf"^state {titles[2]} = (\d+)$", source, re.MULTILINE)
             if selection:
                 for values in ("[]", '[""]', titles[1]):
@@ -199,6 +200,22 @@ def minimize(source, scenario, target, replay):
             return source, scenario, result
 
 
+def examples(source, scenario, target, replay):
+    def reduce(body, case, difference):
+        scale = difference["scale"]
+        return minimize(body, case, difference, lambda s, c: replay(s, c, (scale,)))
+
+    example = reduce(source, scenario, target)
+    yield example
+    if not example[0].strip().startswith("Segments("):
+        return
+    remaining = re.sub(r"^    Segments\(.*\n", "", source, flags=re.MULTILINE)
+    actions = [a for a in scenario["actions"] if "select" not in a]
+    case = dict(scenario, actions=actions)
+    if differences := replay(remaining, case, (1, 2)):
+        yield reduce(remaining, case, differences[0])
+
+
 def group_key(source, actions):
     structure = re.findall(r'[A-Za-z_]\w*|[{}]', re.sub(r'"[^"]*"', '', source))
     events = [next(iter(action["set"])) if "set" in action else next(iter(action)) for action in actions]
@@ -211,25 +228,24 @@ def check(generator, swift, native, seed, groups):
         source, scenario = decorate(seed, path.read_text(encoding="utf-8"), scenario)
         libraries = path.with_suffix(".libraries.json").read_bytes()
 
-    differences = replay(swift, native, source, scenario, libraries)
+    def draw(body, case, scales):
+        return replay(swift, native, body, case, libraries if "import api" in body else None, scales=scales)
+
+    differences = draw(source, scenario, (1, 2))
     for difference in differences:
         print(json.dumps(dict(seed=seed, **difference)), flush=True)
     if not differences:
         return True
 
-    def draw(body, case):
-        return replay(swift, native, body, case, libraries if "import api" in body else None,
-                      scales=(differences[0]["scale"],))
-
-    source, scenario, first = minimize(source, scenario, differences[0], draw)
-    key = group_key(source, scenario["actions"])
-    group = groups.setdefault(key, dict(seeds=[]))
-    group["seeds"].append(seed)
-    example = dict(seed=seed, page=source, scenario=scenario, difference=first)
-    if "import api" in source:
-        example["libraries"] = json.loads(libraries)
-    if "example" not in group or len(json.dumps(example)) < len(json.dumps(group["example"])):
-        group["example"] = example
+    for body, case, first in examples(source, scenario, differences[0], draw):
+        key = group_key(body, case["actions"])
+        group = groups.setdefault(key, dict(seeds=[]))
+        group["seeds"].append(seed)
+        example = dict(seed=seed, page=body, scenario=case, difference=first)
+        if "import api" in body:
+            example["libraries"] = json.loads(libraries)
+        if "example" not in group or len(json.dumps(example)) < len(json.dumps(group["example"])):
+            group["example"] = example
     return False
 
 

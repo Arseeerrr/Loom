@@ -45,7 +45,9 @@ Run `python3 -B rust/runtime-proof/check_random_pixels.py loom-runtime-random SW
 
 The control changes a rectangle's color on the Swift side after recording the Rust inputs. Exactly 48 pixels at 1× and 192 at 2× must change at steps 1 and 2 only. The runner prints one JSON line per differing frame with seed, scale, step, pixel count and the first differing pixel. The first differing frame at each scale also records the most frequent pair of differing colors in commonRGBA. This keeps an isolated edge from obscuring a larger difference.
 
-For each page the runner replays the prefix up to the first difference, then removes actions, views, modifiers and rows while the same pair remains most frequent at that scale. The final JSON groups contain the seeds and a reduced example for each combination of remaining view structure and actions. Check these examples against the renderers to confirm the cause. Unavailable captures and failures to repeat are reported separately. Any difference or error gives a nonzero exit.
+For each page the runner replays the prefix up to the first difference, then removes actions, views, modifiers and rows while the same pair remains most frequent at that scale. If the result is a single Segments control, it also compares the page without that control and its selection commands to find other differences. Only the original page contributes to the per-frame counts. A seed can appear in more than one group.
+
+The final JSON groups contain the seeds and a reduced example for each combination of remaining view structure and actions. Check these examples against the renderers to confirm the cause. Unavailable captures and failures to repeat are reported separately. Any difference or error gives a nonzero exit.
 
 ## Pointer tilt
 

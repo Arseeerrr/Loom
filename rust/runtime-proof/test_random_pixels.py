@@ -2,10 +2,34 @@ from collections import Counter
 import json
 import unittest
 
-from check_random_pixels import decorate, group_key, minimize
+from check_random_pixels import decorate, examples, group_key, minimize
 
 
 class RandomPixels(unittest.TestCase):
+    def test_first_control_does_not_hide_an_independent_picture_difference(self):
+        source = '''state tab = 0
+VStack {
+    Image("landscape")
+    Segments(titles: ["A", "B"], binding: $tab).id("tabs")
+}
+'''
+        case = dict(actions=[{"select": ["tabs", 1]}, {"advance": 5}])
+        target = dict(step=0, scale=1, pixels=3, swiftRGBA=[1, 2, 3, 255], rustRGBA=[0, 0, 0, 255])
+
+        def replay(body, scenario, scales):
+            if "Segments(" in body:
+                return [target]
+            self.assertFalse(any("select" in a for a in scenario["actions"]))
+            if "Image(" in body and {"advance": 5} in scenario["actions"]:
+                return [dict(target, step=1, swiftRGBA=[9, 8, 7, 255])]
+            return []
+
+        first, second = examples(source, case, target, replay)
+        self.assertEqual(first[0].strip(), "Segments()")
+        self.assertEqual(second[0].strip(), 'Image("landscape")')
+        self.assertEqual(second[1]["actions"], [{"advance": 5}])
+        self.assertEqual(len(case["actions"]), 2)
+
     def test_reduction_keeps_the_same_colors_and_scale(self):
         source = '''state rows = [0, 1, 2, 3, 4]
 state shown = true
