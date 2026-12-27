@@ -19,7 +19,10 @@ def fixture(generator, source, seed):
 
 
 def prepare_steps(recorder, page, bundle, actions):
-    subprocess.run([recorder, "prepare", page, bundle], check=True)
+    try:
+        subprocess.run([recorder, "prepare", page, bundle], check=True, stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as error:
+        raise ValueError(error.stderr.decode(errors="replace") or str(error)) from error
     plan = bundle / "script.json"
     data = json.loads(plan.read_text())
     script, = data["scripts"]

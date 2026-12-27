@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -97,15 +98,122 @@ ZStack {
         raise ValueError(f"expected a changed 8×6 rectangle at steps 1 and 2: {found}")
 
 
-def check(generator, swift, native, seed):
+def shorter(items):
+    size = len(items)
+    while size:
+        for i in range(0, len(items), size):
+            yield items[:i] + items[i + size:]
+        size //= 2
+
+
+def smaller(source, scenario):
+    actions = scenario["actions"]
+    for reduced in shorter(actions):
+        yield source, dict(scenario, actions=reduced)
+    lines = source.splitlines(keepends=True)
+    stack = []
+    spans = []
+    for i, line in enumerate(lines):
+        text = line.strip()
+        if text.endswith("{"):
+            stack.append(i)
+        elif text.startswith("}"):
+            end = i + 1
+            while end < len(lines) and lines[end].lstrip().startswith("."):
+                end += 1
+            spans.append((stack.pop(), end, i))
+        elif not text.startswith(("state ", "import ", "on ")):
+            spans.append((i, i + 1, None))
+    for start, end, close in sorted(spans, key=lambda span: span[0] - span[1]):
+        if close is not None and lines[start].lstrip().startswith(("VStack", "HStack", "ZStack")):
+            yield "".join(lines[:start] + lines[start + 1:close] + lines[end:]), scenario
+        yield "".join(lines[:start] + lines[end:]), scenario
+    for match in re.finditer(r'(?<=\S)\.(?:frame|transition|font|id|disabled)\([^()]*\)', source):
+        yield source[:match.start()] + source[match.end():], scenario
+    rows = re.search(r"state rows = (\[[^\]]*\])", source)
+    if rows:
+        for reduced in shorter(json.loads(rows[1])):
+            yield source[:rows.start(1)] + json.dumps(reduced) + source[rows.end(1):], scenario
+    for i, action in enumerate(actions):
+        for reduced in shorter(action.get("set", {}).get("rows", [])):
+            event = {"set": {"rows": reduced}}
+            yield source, dict(scenario, actions=actions[:i] + [event] + actions[i + 1:])
+
+
+def trim(source, scenario):
+    if "api.note(" not in source:
+        source = re.sub(r"^(import api|on received\(\).*)\n", "", source, flags=re.MULTILINE)
+        scenario = {k: v for k, v in scenario.items() if k != "libraries"}
+    for name in re.findall(r"^state (\w+)", source, re.MULTILINE):
+        if len(re.findall(rf"\b{name}\b", source)) == 1 and not any(
+                name in a.get("set", {}) for a in scenario["actions"]):
+            source = re.sub(rf"^state {name} = .*\n", "", source, flags=re.MULTILINE)
+    return source, scenario
+
+
+def minimize(source, scenario, target, replay):
+    scenario = dict(scenario, actions=scenario["actions"][:target["step"]])
+    seen = set()
+
+    def reproduce(body, case):
+        key = body, json.dumps(case)
+        if key in seen:
+            return None
+        seen.add(key)
+        for d in replay(body, case):
+            if d["step"] == len(case["actions"]) and all(
+                    d[k] == target[k] for k in ("scale", "swiftRGBA", "rustRGBA")):
+                return d
+
+    result = reproduce(source, scenario)
+    if not result:
+        raise ValueError(f"first difference did not repeat: {target}")
+    while True:
+        for candidate, case in smaller(source, scenario):
+            body, case = trim(candidate, case)
+            if not body.strip():
+                continue
+            try:
+                difference = reproduce(body, case)
+            except (subprocess.CalledProcessError, ValueError):
+                continue
+            if difference:
+                source, scenario, result = body, case, difference
+                break
+        else:
+            return source, scenario, result
+
+
+def group_key(source, actions):
+    structure = re.findall(r'[A-Za-z_]\w*|[{}]', re.sub(r'"[^"]*"', '', source))
+    events = [next(iter(action["set"])) if "set" in action else next(iter(action)) for action in actions]
+    return tuple(structure), tuple(events)
+
+
+def check(generator, swift, native, seed, groups):
     with tempfile.TemporaryDirectory() as temp:
         path, scenario = fixture(generator, Path(temp) / "source", seed)
         source, scenario = decorate(seed, path.read_text(encoding="utf-8"), scenario)
         libraries = path.with_suffix(".libraries.json").read_bytes()
-    differences = replay(swift, native, source, scenario, libraries)
+
+    def draw(body, case):
+        return replay(swift, native, body, case, libraries if "import api" in body else None)
+
+    differences = draw(source, scenario)
     for difference in differences:
         print(json.dumps(dict(seed=seed, **difference)), flush=True)
-    return not differences
+    if not differences:
+        return True
+    source, scenario, first = minimize(source, scenario, differences[0], draw)
+    key = group_key(source, scenario["actions"])
+    group = groups.setdefault(key, dict(seeds=[]))
+    group["seeds"].append(seed)
+    example = dict(seed=seed, page=source, scenario=scenario, difference=first)
+    if "import api" in source:
+        example["libraries"] = json.loads(libraries)
+    if "example" not in group or len(json.dumps(example)) < len(json.dumps(group["example"])):
+        group["example"] = example
+    return False
 
 
 def main():
@@ -127,15 +235,18 @@ def main():
         pictures(Path(temp))
         check_fault(swift, native)
         same = errors = 0
+        groups = {}
         seeds = range(args.first, args.last + 1)
         for seed in seeds:
             try:
-                same += check(generator, swift, native, seed)
+                same += check(generator, swift, native, seed, groups)
             except (ValueError, subprocess.SubprocessError) as exc:
                 detail = getattr(exc, "stderr", None)
                 print(json.dumps(dict(seed=seed, error=detail.decode(errors="replace") if detail else str(exc))), flush=True)
                 errors += 1
-        print(f"{same} of {len(seeds)} pages match, {errors} unavailable", file=sys.stderr)
+        for group in groups.values():
+            print(json.dumps(group, ensure_ascii=False))
+        print(f"{same} of {len(seeds)} pages match, {len(groups)} groups, {errors} unavailable", file=sys.stderr)
         return int(same != len(seeds))
 
 
