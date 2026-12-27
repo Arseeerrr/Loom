@@ -48,14 +48,7 @@ fn frame() -> Frame {
     }
 }
 
-#[test]
-fn clipped_page_fades_once_after_the_border_and_overlapping_fills() {
-    let source = r##"
-ZStack {
-    Rect().frame(width: 8, height: 6).background("#FF0000")
-    Rect().frame(width: 4, height: 4).background("#0000FF")
-}.frame(width: 8, height: 6).cornerRadius(2).clip().border("#00FF00", width: 1).opacity(0.5)
-"##;
+fn page(source: &str, width: usize, height: usize) -> PageLayout {
     let options = Options {
         trust: loom_compiler::Trust::App,
         prelude: None,
@@ -74,19 +67,98 @@ ZStack {
         Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
     let mut page = PageLayout::default();
     let size = Size {
-        width: 8.,
-        height: 6.,
+        width: width as f64,
+        height: height as f64,
     };
     page.show(&mut session, &mut Boxes, size).unwrap();
+    page
+}
+
+fn snapshot(
+    page: &mut PageLayout,
+    width: usize,
+    height: usize,
+    scale: usize,
+) -> loom_render::picture_layer::PictureLayer {
+    let size = Size {
+        width: width as f64,
+        height: height as f64,
+    };
+    let frame = Frame {
+        width: size.width,
+        height: size.height,
+        ..Default::default()
+    };
+    let surface = Surface {
+        width: width as f32,
+        height: height as f32,
+        ..surface(scale as f32)
+    };
+    let grid = Grid {
+        backing: scale as f64,
+        ..Grid::default()
+    };
+    let mut scene = Scene::default();
+    page.scene(size, grid, &mut scene);
+    let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default()).unwrap();
+    paint(surface, drawing.list(), &drawing.content).unwrap()
+}
+
+#[test]
+fn boxes_against_mac_snapshots_at_both_scales() {
+    let mut reference = include_bytes!("../proof/software/mac.rgba").as_slice();
+    for case in include_str!("../proof/software/pages.txt")
+        .trim()
+        .split("\n\n")
+    {
+        let (header, source) = case.split_once('\n').unwrap();
+        let mut fields = header.split_whitespace();
+        let name = fields.next().unwrap();
+        let width = fields.next().unwrap().parse::<usize>().unwrap();
+        let height = fields.next().unwrap().parse::<usize>().unwrap();
+        let mut page = page(source, width, height);
+        for scale in [1, 2] {
+            let image = snapshot(&mut page, width, height, scale);
+            let size = width * height * scale * scale * 4;
+            assert_eq!(image.bgra().len(), size);
+            let (mac, rest) = reference.split_at(size);
+            reference = rest;
+            let mut changed = 0;
+            let mut max = [0; 4];
+            for (&[b, g, r, a], expected) in image
+                .bgra()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(mac.as_chunks::<4>().0)
+            {
+                let white = [r + (255 - a), g + (255 - a), b + (255 - a), 255];
+                changed += usize::from(white != *expected);
+                for i in 0..4 {
+                    max[i] = max[i].max(white[i].abs_diff(expected[i]));
+                }
+            }
+            let [r, g, b, a] = max;
+            let measured = format!("{changed}/{r},{g},{b},{a}");
+            assert_eq!(measured, fields.next().unwrap(), "{name} at {scale}x");
+        }
+        assert!(fields.next().is_none());
+    }
+    assert!(reference.is_empty());
+}
+
+#[test]
+fn clipped_page_fades_once_after_the_border_and_overlapping_fills() {
+    let (_, source) = include_str!("../proof/software/pages.txt")
+        .split("\n\n")
+        .find_map(|case| {
+            case.split_once('\n')
+                .filter(|(header, _)| header.starts_with("boxes "))
+        })
+        .unwrap();
+    let mut page = page(source, 8, 6);
     for scale in [1, 2] {
-        let grid = Grid {
-            backing: scale as f64,
-            ..Grid::default()
-        };
-        let mut scene = Scene::default();
-        page.scene(size, grid, &mut scene);
-        let drawing = SceneDrawing::new(&scene, frame(), &(), &Display::default()).unwrap();
-        let image = paint(surface(scale as f32), drawing.list(), &drawing.content).unwrap();
+        let image = snapshot(&mut page, 8, 6, scale);
         let pixels = image.bgra().as_chunks::<4>().0;
         assert_eq!(pixels.len(), 8 * 6 * scale * scale);
         let at = |x: usize, y: usize| pixels[y * scale * 8 * scale + x * scale];
@@ -182,6 +254,72 @@ fn clips_trim_the_paint_without_moving_the_border() {
                 [0, 0, 255, 255]
             };
             assert_eq!(pixels[y * 8 + x], expected, "at {x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn desktop_snaps_half_pixel_edges_that_core_animation_smooths() {
+    let content = Display::default();
+    for width in [0.5, 1.5] {
+        let list = DisplayList {
+            commands: &[Command::Quad(0)],
+            quads: &[Quad {
+                shape: BoxShape {
+                    frame: frame(),
+                    ..Default::default()
+                },
+                border: width,
+                border_color: 0x00ff00ff,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for scale in [1, 2] {
+            let image = paint(surface(scale as f32), list, &content).unwrap();
+            let line = if scale == 1 { 1 } else { (width * 2.) as usize };
+            for (i, pixel) in image.bgra().as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (i % (8 * scale), i / (8 * scale));
+                let edge = x.min(8 * scale - 1 - x).min(y).min(6 * scale - 1 - y);
+                assert_eq!(
+                    *pixel,
+                    if edge < line {
+                        [0, 255, 0, 255]
+                    } else {
+                        [0; 4]
+                    }
+                );
+            }
+        }
+    }
+    let list = DisplayList {
+        commands: &[
+            Command::Group {
+                layer: 0,
+                children: 1,
+            },
+            Command::Quad(0),
+        ],
+        layers: &[Layer::Clip(Frame {
+            width: 6.5,
+            height: 4.5,
+            ..Default::default()
+        })],
+        quads: &[Quad {
+            shape: BoxShape {
+                frame: frame(),
+                ..Default::default()
+            },
+            color: 0xffffffff,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for (scale, w, h) in [(1, 6, 4), (2, 13, 9)] {
+        let image = paint(surface(scale as f32), list, &content).unwrap();
+        for (i, pixel) in image.bgra().as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % (8 * scale), i / (8 * scale));
+            assert_eq!(*pixel, if x < w && y < h { [255; 4] } else { [0; 4] });
         }
     }
 }
