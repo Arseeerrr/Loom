@@ -217,18 +217,25 @@ def examples(source, scenario, target, replay):
 
     if target["step"] == 0 and scenario.get("width", 0) > 16:
         opening = dict(scenario, actions=[])
-        narrow = {k: v for k, v in dict(opening, width=16).items() if k != "libraries"}
+        labels = []
         for label in re.finditer(r'Text\("([^"\\]+)"\)', source):
             without = source[:label.start(1)] + source[label.end(1):]
             try:
-                if replay(without, opening, (target["scale"],)):
-                    continue
-                differences = replay(label[0], narrow, (target["scale"],))
+                if not replay(without, opening, (target["scale"],)):
+                    labels.append(label[0])
             except (subprocess.CalledProcessError, ValueError):
                 continue
-            if differences:
-                yield reduce(label[0], narrow, differences[0])
-                return
+        opening.pop("libraries", None)
+        for width in range(16, min(33, opening["width"])):
+            narrow = dict(opening, width=width)
+            for label in labels:
+                try:
+                    differences = replay(label, narrow, (target["scale"],))
+                except (subprocess.CalledProcessError, ValueError):
+                    continue
+                if differences:
+                    yield reduce(label, narrow, differences[0])
+                    return
 
     example = reduce(source, scenario, target)
     yield example

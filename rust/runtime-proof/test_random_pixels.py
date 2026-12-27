@@ -7,6 +7,20 @@ from check_random_pixels import decorate, examples, group_key, minimize, replay
 
 
 class RandomPixels(unittest.TestCase):
+    def test_isolate_a_label_that_agrees_at_the_minimum_width(self):
+        source = 'VStack {\n    Text("Привет").font(size: 22)\n}\n'
+        case = dict(width=320, height=96, actions=[])
+        diff = dict(step=0, scale=1, pixels=2, swiftRGBA=[1, 2, 3, 255], rustRGBA=[0, 0, 0, 255])
+
+        def replay(body, scenario, scales):
+            if "Привет" in body and ("font" in body or scenario["width"] == 22):
+                return [diff]
+            return []
+
+        (body, reduced, _), = examples(source, case, diff, replay)
+        self.assertEqual(body.strip(), 'Text("Привет")')
+        self.assertEqual(reduced["width"], 22)
+
     def test_isolate_a_label_only_if_its_removal_clears_the_opening_difference(self):
         source = '''VStack {
     Text("Loom")
