@@ -48,7 +48,7 @@ ZStack(alignment: .topLeading) {
     Rect().fill(.background).frame(width: 80, height: 40).id("anchor")
         .onMenu { opened = true; emit("open", opened) }
     if opened {
-        Rect().fill(.accent).frame(width: 32, height: 36).id("item")
+        Rect().fill(.accent).frame(width: 32, height: 36).id("menu.0")
             .onTap { pick += 1; opened = false; emit("pick", pick) }
     }
 }.frame(width: 80, height: 40)
