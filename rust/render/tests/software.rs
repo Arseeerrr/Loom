@@ -104,9 +104,35 @@ fn snapshot(
     paint(surface, drawing.list(), &drawing.content).unwrap()
 }
 
+fn differences(pixels: &[u8], reference: &mut &[u8], over_white: bool) -> String {
+    let (sample, rest) = reference.split_at(pixels.len());
+    *reference = rest;
+    let mut changed = 0;
+    let mut max = [0; 4];
+    for (&[b, g, r, a], expected) in pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(sample.as_chunks::<4>().0)
+    {
+        let actual = if over_white {
+            [r + (255 - a), g + (255 - a), b + (255 - a), 255]
+        } else {
+            [r, g, b, a]
+        };
+        changed += usize::from(actual != *expected);
+        for i in 0..4 {
+            max[i] = max[i].max(actual[i].abs_diff(expected[i]));
+        }
+    }
+    let [r, g, b, a] = max;
+    format!("{changed}/{r},{g},{b},{a}")
+}
+
 #[test]
-fn boxes_against_mac_snapshots_at_both_scales() {
-    let mut reference = include_bytes!("../proof/software/mac.rgba").as_slice();
+fn boxes_against_desktop_and_mac_snapshots_at_both_scales() {
+    let mut desktop = include_bytes!("../proof/software/desktop.rgba").as_slice();
+    let mut mac = include_bytes!("../proof/software/mac.rgba").as_slice();
     for case in include_str!("../proof/software/pages.txt")
         .trim()
         .split("\n\n")
@@ -117,46 +143,52 @@ fn boxes_against_mac_snapshots_at_both_scales() {
         let width = fields.next().unwrap().parse::<usize>().unwrap();
         let height = fields.next().unwrap().parse::<usize>().unwrap();
         let mut page = page(source, width, height);
-        for scale in [1, 2] {
+        let [[desktop1, mac1], [desktop2, mac2]] = [1, 2].map(|scale| {
             let image = snapshot(&mut page, width, height, scale);
-            let size = width * height * scale * scale * 4;
-            assert_eq!(image.bgra().len(), size);
-            let (mac, rest) = reference.split_at(size);
-            reference = rest;
-            let mut changed = 0;
-            let mut max = [0; 4];
-            for (&[b, g, r, a], expected) in image
-                .bgra()
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .zip(mac.as_chunks::<4>().0)
-            {
-                let white = [r + (255 - a), g + (255 - a), b + (255 - a), 255];
-                changed += usize::from(white != *expected);
-                for i in 0..4 {
-                    max[i] = max[i].max(white[i].abs_diff(expected[i]));
-                }
-            }
-            let [r, g, b, a] = max;
-            let measured = format!("{changed}/{r},{g},{b},{a}");
-            assert_eq!(measured, fields.next().unwrap(), "{name} at {scale}x");
-        }
-        assert!(fields.next().is_none());
+            assert_eq!(image.bgra().len(), width * height * scale * scale * 4);
+            [
+                differences(image.bgra(), &mut desktop, false),
+                differences(image.bgra(), &mut mac, true),
+            ]
+        });
+        assert_eq!(
+            [desktop1, desktop2, mac1, mac2],
+            fields.collect::<Vec<_>>().as_slice(),
+            "{name}"
+        );
     }
-    assert!(reference.is_empty());
+    assert!(desktop.is_empty() && mac.is_empty());
+}
+
+fn example(name: &str) -> PageLayout {
+    let source = include_str!("../proof/software/pages.txt")
+        .split("\n\n")
+        .find_map(|case| {
+            let (header, source) = case.split_once('\n')?;
+            (header.split_whitespace().next()? == name).then_some(source)
+        })
+        .unwrap();
+    page(source, 8, 6)
+}
+
+#[test]
+fn only_the_rounded_clip_snaps_the_box_and_border_inside_it() {
+    let plain = snapshot(&mut example("fractional-box"), 8, 6, 1);
+    let clipped = snapshot(&mut example("fractional-box-in-rounded-clip"), 8, 6, 1);
+    let row = |image: &loom_render::picture_layer::PictureLayer| {
+        let pixels = image.bgra().as_chunks::<4>().0;
+        [pixels[17], pixels[21], pixels[22]]
+    };
+    assert_eq!(
+        row(&plain),
+        [[0, 128, 127, 255], [0, 255, 0, 255], [0, 128, 64, 192]]
+    );
+    assert_eq!(row(&clipped), [[0, 0, 255, 255], [0, 255, 0, 255], [0; 4]]);
 }
 
 #[test]
 fn clipped_page_fades_once_after_the_border_and_overlapping_fills() {
-    let (_, source) = include_str!("../proof/software/pages.txt")
-        .split("\n\n")
-        .find_map(|case| {
-            case.split_once('\n')
-                .filter(|(header, _)| header.starts_with("boxes "))
-        })
-        .unwrap();
-    let mut page = page(source, 8, 6);
+    let mut page = example("boxes");
     for scale in [1, 2] {
         let image = snapshot(&mut page, 8, 6, scale);
         let pixels = image.bgra().as_chunks::<4>().0;
@@ -213,6 +245,46 @@ fn invalid_lists_and_missing_text_are_not_blank_pictures() {
 }
 
 #[test]
+fn malformed_groups_and_out_of_range_geometry_are_rejected() {
+    let content = Display::default();
+    let group = DisplayList {
+        commands: &[Command::Group {
+            layer: 0,
+            children: 1,
+        }],
+        layers: &[Layer::Opacity(0.5)],
+        ..Default::default()
+    };
+    assert_eq!(
+        paint(surface(1.), group, &content).err(),
+        Some(PaintError::Invalid(Error::Group))
+    );
+    for scale in [0., -1., f32::INFINITY, f32::MAX] {
+        assert_eq!(
+            paint(surface(scale), DisplayList::default(), &content).err(),
+            Some(PaintError::Invalid(Error::Surface))
+        );
+    }
+    for width in [-1., f64::NAN, f64::MAX, f64::from(f32::MAX)] {
+        let list = DisplayList {
+            commands: &[Command::Quad(0)],
+            quads: &[Quad {
+                shape: BoxShape {
+                    frame: Frame { width, ..frame() },
+                    ..Default::default()
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            paint(surface(2.), list, &content).err(),
+            Some(PaintError::Invalid(Error::Geometry))
+        );
+    }
+}
+
+#[test]
 fn clips_trim_the_paint_without_moving_the_border() {
     let clip = Frame {
         x: 2.,
@@ -259,7 +331,7 @@ fn clips_trim_the_paint_without_moving_the_border() {
 }
 
 #[test]
-fn desktop_snaps_half_pixel_edges_that_core_animation_smooths() {
+fn straight_edges_keep_fractional_coverage_outside_rounded_clips() {
     let content = Display::default();
     for width in [0.5, 1.5] {
         let list = DisplayList {
@@ -277,18 +349,13 @@ fn desktop_snaps_half_pixel_edges_that_core_animation_smooths() {
         };
         for scale in [1, 2] {
             let image = paint(surface(scale as f32), list, &content).unwrap();
-            let line = if scale == 1 { 1 } else { (width * 2.) as usize };
+            let line = width * scale as f32;
             for (i, pixel) in image.bgra().as_chunks::<4>().0.iter().enumerate() {
                 let (x, y) = (i % (8 * scale), i / (8 * scale));
-                let edge = x.min(8 * scale - 1 - x).min(y).min(6 * scale - 1 - y);
-                assert_eq!(
-                    *pixel,
-                    if edge < line {
-                        [0, 255, 0, 255]
-                    } else {
-                        [0; 4]
-                    }
-                );
+                let across = (line - x.min(8 * scale - 1 - x) as f32).clamp(0., 1.);
+                let down = (line - y.min(6 * scale - 1 - y) as f32).clamp(0., 1.);
+                let alpha = ((across + down - across * down) * 255.).round() as u8;
+                assert_eq!(*pixel, [0, alpha, 0, alpha], "{x},{y} at {scale}x");
             }
         }
     }
@@ -315,11 +382,17 @@ fn desktop_snaps_half_pixel_edges_that_core_animation_smooths() {
         }],
         ..Default::default()
     };
-    for (scale, w, h) in [(1, 6, 4), (2, 13, 9)] {
+    for scale in [1, 2] {
         let image = paint(surface(scale as f32), list, &content).unwrap();
         for (i, pixel) in image.bgra().as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (i % (8 * scale), i / (8 * scale));
-            assert_eq!(*pixel, if x < w && y < h { [255; 4] } else { [0; 4] });
+            let across = (6.5 * scale as f32 - x as f32).clamp(0., 1.);
+            let down = (4.5 * scale as f32 - y as f32).clamp(0., 1.);
+            assert_eq!(
+                *pixel,
+                [(across * down * 255.).round() as u8; 4],
+                "{x},{y} at {scale}x"
+            );
         }
     }
 }

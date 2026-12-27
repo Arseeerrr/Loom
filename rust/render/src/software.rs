@@ -6,7 +6,7 @@ use crate::{
     picture_layer::{CornerClip, PictureLayer},
     runtime::{Display, Op, RuntimeFrame, rectangle},
 };
-use loom_pixels::{Area, Outline, Place, Round, round_coverage};
+use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaintError {
@@ -42,15 +42,18 @@ pub fn paint(
         list,
         content,
         scale: surface.scale.into(),
+        rounded_clip: false,
     };
     painter.draw(&mut image, list.commands, Edges::frame(frame))?;
     Ok(image)
 }
 
+#[derive(Clone, Copy)]
 struct Painter<'a> {
     list: DisplayList<'a>,
     content: &'a Display,
     scale: f64,
+    rounded_clip: bool,
 }
 
 impl Painter<'_> {
@@ -73,8 +76,9 @@ impl Painter<'_> {
                 Command::Layers(range) => {
                     for i in range.start..range.start + range.count {
                         let layer = &self.content.layers[i as usize];
-                        let bounds =
-                            clip.intersect(Edges::frame(layer.clip).device(self.scale, false));
+                        let bounds = clip.intersect(
+                            Edges::frame(layer.clip).device(self.scale, !self.rounded_clip),
+                        );
                         let ops = self.content.ops(i as usize);
                         if ops.is_empty() {
                             return Err(Unsupported("hosted content"));
@@ -113,11 +117,12 @@ impl Painter<'_> {
         use PaintError::Unsupported;
         let (bounds, mask, opacity) = match layer {
             Layer::Clip(frame) => {
-                return self.draw(
-                    image,
-                    children,
-                    clip.intersect(Edges::frame(frame).device(self.scale, false)),
-                );
+                let part =
+                    clip.intersect(Edges::frame(frame).device(self.scale, !self.rounded_clip));
+                if integral(part) {
+                    return self.draw(image, children, part);
+                }
+                (part, None, 1.)
             }
             Layer::RoundedClip(shape) => {
                 let mask = self.shape(shape)?;
@@ -142,7 +147,22 @@ impl Painter<'_> {
             return self.draw(image, children, Edges::default());
         }
         let mut group = PictureLayer::covering(bounds.points(1.))?;
-        self.draw(&mut group, children, bounds)?;
+        let area = group.area();
+        let whole = Edges {
+            left: area.columns.start as f64,
+            top: area.rows.start as f64,
+            right: area.columns.end as f64,
+            bottom: area.rows.end as f64,
+        };
+        Self {
+            rounded_clip: self.rounded_clip || mask.is_some(),
+            ..*self
+        }
+        .draw(&mut group, children, whole)?;
+        if !integral(bounds) {
+            let coverage = polygon_coverage(&[corners(bounds)], false, group.area());
+            group.ink().canvas_mut().keep(&coverage);
+        }
         if let Some(mask) = mask {
             let [tl, tr, br, bl] = mask.radii;
             let radii = [tl, tr, bl, br];
@@ -181,6 +201,10 @@ impl Painter<'_> {
     fn quad(&self, image: &mut PictureLayer, quad: Quad, clip: Edges) -> Result<(), PaintError> {
         if quad.gradient.is_some() {
             return Err(PaintError::Unsupported("gradient"));
+        }
+        if quad.shape.radii == [0.; 4] && !self.rounded_clip {
+            let rect = Edges::frame(quad.shape.frame).device(self.scale, true);
+            return self.straight(image, quad, rect, clip);
         }
         let shape = self.shape(quad.shape)?;
         let part = clip.intersect(shape.rect);
@@ -264,6 +288,72 @@ impl Painter<'_> {
         }
         Ok(())
     }
+
+    fn straight(
+        &self,
+        image: &mut PictureLayer,
+        quad: Quad,
+        rect: Edges,
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        if !crate::list::frame_ok(rect.points(1.)) {
+            return Err(Error::Geometry.into());
+        }
+        let part = rect.intersect(clip);
+        if !part.positive() {
+            return Ok(());
+        }
+        if quad.color & 255 != 0 {
+            let area = Outline::Rect([part.left, part.top, part.right, part.bottom]);
+            image.ink().fill(&area, bgra(quad.color));
+        }
+        if quad.border > 0. && quad.border_color & 255 != 0 {
+            let width = f64::from(quad.border) * self.scale;
+            let inner = Edges {
+                left: rect.left + width,
+                top: rect.top + width,
+                right: rect.right - width,
+                bottom: rect.bottom - width,
+            }
+            .intersect(part);
+            let area = Area {
+                columns: part.left.floor() as i64..part.right.ceil() as i64,
+                rows: part.top.floor() as i64..part.bottom.ceil() as i64,
+            };
+            let paths = [
+                corners(part),
+                if inner.positive() {
+                    corners(inner)
+                } else {
+                    Vec::new()
+                },
+            ];
+            let mut coverage = polygon_coverage(&paths, true, &area);
+            for run in &mut coverage.runs {
+                run.value = (run.value * 255.).round() / 255.;
+            }
+            image
+                .ink()
+                .canvas_mut()
+                .fill(bgra(quad.border_color), &coverage);
+        }
+        Ok(())
+    }
+}
+
+fn integral(rect: Edges) -> bool {
+    [rect.left, rect.top, rect.right, rect.bottom]
+        .iter()
+        .all(|v| v.fract() == 0.)
+}
+
+fn corners(rect: Edges) -> Vec<[f64; 2]> {
+    vec![
+        [rect.left, rect.top],
+        [rect.right, rect.top],
+        [rect.right, rect.bottom],
+        [rect.left, rect.bottom],
+    ]
 }
 
 fn bgra(color: u32) -> [f32; 4] {
