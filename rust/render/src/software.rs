@@ -6,7 +6,7 @@ use crate::{
     picture_layer::{CornerClip, PictureLayer},
     runtime::{Display, Op, RuntimeFrame, rectangle},
 };
-use loom_pixels::{Area, Place, Round, round_coverage};
+use loom_pixels::{Area, Outline, Place, Round, round_coverage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaintError {
@@ -138,7 +138,7 @@ impl Painter<'_> {
             Layer::ContentShadow { .. } => return Err(Unsupported("shadow")),
             Layer::Blend { .. } => return Err(Unsupported("blend")),
         };
-        if !bounds.positive() || opacity == 0. {
+        if children.is_empty() || !bounds.positive() || opacity == 0. {
             return self.draw(image, children, Edges::default());
         }
         let mut group = PictureLayer::covering(bounds.points(1.))?;
@@ -185,6 +185,13 @@ impl Painter<'_> {
         let shape = self.shape(quad.shape)?;
         let part = clip.intersect(shape.rect);
         if !part.positive() {
+            return Ok(());
+        }
+        if shape.radii == [0.; 4] && quad.border == 0. {
+            if quad.color & 255 != 0 {
+                let area = Outline::Rect([part.left, part.top, part.right, part.bottom]);
+                image.ink().fill(&area, bgra(quad.color));
+            }
             return Ok(());
         }
         let frame = shape.rect.points(1.);
