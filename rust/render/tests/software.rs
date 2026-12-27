@@ -373,7 +373,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
         icons: &[],
         backgrounds: &[],
         spoilers: &[],
-        quote: None,
+        quotes: &[],
         clip: None,
     };
     assert_eq!(draw(&Cached(entry)).unwrap().bgra(), image.bgra());
@@ -388,12 +388,12 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
         color: 0,
         icon: SearchIcon::Clear,
     }];
-    let quote = Some(QuoteBox {
+    let quotes = &[QuoteBox {
         frame: frame(),
         fill: 0,
         color: 0,
         header: None,
-    });
+    }];
     for (layer, reason) in [
         (
             TextLayer {
@@ -416,7 +416,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
             },
             "text icon",
         ),
-        (TextLayer { quote, ..entry }, "text quote"),
+        (TextLayer { quotes, ..entry }, "text quote"),
     ] {
         assert_eq!(
             draw(&Cached(layer)).err(),

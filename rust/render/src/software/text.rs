@@ -44,7 +44,7 @@ impl Painter<'_> {
                 turns: &[],
                 backgrounds: resources.text_backgrounds(layer)?,
                 spoilers: resources.text_spoilers(layer)?,
-                quote: resources.text_quote(layer)?,
+                quotes: resources.text_quotes(layer)?,
                 icons: resources.text_icons(layer)?,
                 attachments: resources.attachments(layer)?,
                 clip: resources.text_clip(layer)?,
@@ -56,7 +56,7 @@ impl Painter<'_> {
         if !entry.spoilers.is_empty() {
             return Err(Unsupported("text spoiler"));
         }
-        if entry.quote.is_some() {
+        if !entry.quotes.is_empty() {
             return Err(Unsupported("text quote"));
         }
         if !entry.icons.is_empty() {
