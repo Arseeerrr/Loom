@@ -47,7 +47,7 @@ The control changes a rectangle's color on the Swift side after recording the Ru
 
 For each page the runner replays the prefix up to the first difference, then removes actions, views, modifiers and rows while the same pair remains most frequent at that scale. If the result is a single Segments control, it also compares the page without that control and its selection commands to find other differences. Only the original page contributes to the per-frame counts. A seed can appear in more than one group.
 
-The final JSON groups contain the seeds and a reduced example for each combination of remaining view structure and actions. Check these examples against the renderers to confirm the cause. Unavailable captures and failures to repeat are reported separately. Any difference or error gives a nonzero exit.
+The final JSON groups contain the seeds and a reduced example for each combination of remaining view structure and actions. Check these examples against the renderers to confirm the cause. When the white host reveals a difference in an otherwise uniform capture, the report includes the host and reduction keeps it. Unavailable captures and failures to repeat are reported separately. Any difference or error gives a nonzero exit.
 
 ## Pointer tilt
 

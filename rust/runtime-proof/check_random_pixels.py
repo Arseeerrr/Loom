@@ -76,11 +76,16 @@ def replay(swift, native, source, scenario, libraries=None, fault=False, scales=
         differences = []
         for scale in scales:
             frame = result.get(str(scale), result)
-            if (frame.get("steps") != steps or frame.get("unboundMedia")
-                    or (frame["status"] == "equal" and not frame["nonuniformFrames"])
+            captures = [frame] + [frame[key] for key in ("whiteHost", "original") if key in frame]
+            if (any(c.get("steps") != steps or c.get("unboundMedia") for c in captures)
+                    or (frame["status"] == "equal" and not any(c["nonuniformFrames"] for c in captures))
                     or frame["status"] not in ("equal", "different")):
                 raise ValueError(f"{scale}x capture: {frame}")
-            differences.extend(dict(d, scale=scale) for d in frame.get("differences", []))
+            for d in frame.get("differences", []):
+                difference = dict(d, scale=scale)
+                if "host" in frame:
+                    difference["host"] = frame["host"]
+                differences.append(difference)
         return sorted(differences, key=lambda d: (d["step"], d["scale"]))
 
 
@@ -178,7 +183,8 @@ def minimize(source, scenario, target, replay):
             return None
         seen.add(key)
         for d in replay(body, case):
-            if d["step"] == len(case["actions"]) and d["scale"] == target["scale"] and colors(d) == colors(target):
+            if (d["step"] == len(case["actions"]) and d["scale"] == target["scale"]
+                    and d.get("host") == target.get("host") and colors(d) == colors(target)):
                 return d
 
     result = reproduce(source, scenario)

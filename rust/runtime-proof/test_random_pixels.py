@@ -1,11 +1,28 @@
 from collections import Counter
 import json
 import unittest
+from unittest.mock import patch
 
-from check_random_pixels import decorate, examples, group_key, minimize
+from check_random_pixels import decorate, examples, group_key, minimize, replay
 
 
 class RandomPixels(unittest.TestCase):
+    def test_white_host_can_reveal_black_text(self):
+        blank = dict(status="equal", steps=1, nonuniformFrames=0)
+        white = dict(blank, nonuniformFrames=1)
+        with patch("check_random_pixels.prepare_steps", return_value=1), patch("check_random_pixels.prepare"), \
+                patch("check_random_pixels.page") as page:
+            def compare(frame):
+                page.return_value = {"1": frame}
+                return replay(None, None, 'Text("مرحبا")', dict(actions=[]), scales=(1,))
+
+            self.assertEqual(compare(dict(blank, whiteHost=white)), [])
+            with self.assertRaises(ValueError):
+                compare(dict(blank, whiteHost=blank))
+            found = compare(dict(white, status="different", original=blank, host="white",
+                                 differences=[dict(step=0, pixels=3)]))
+            self.assertEqual(found, [dict(step=0, scale=1, pixels=3, host="white")])
+
     def test_first_control_does_not_hide_an_independent_picture_difference(self):
         source = '''state tab = 0
 VStack {
