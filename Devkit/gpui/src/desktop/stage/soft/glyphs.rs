@@ -24,15 +24,8 @@ pub(super) fn parameters(
     }
 }
 
-pub(super) fn spot(origin: [f32; 2], params: &mut RenderGlyphParams) -> [i32; 2] {
-    let (at, variant) = text::device_spot(
-        origin,
-        params.font_size,
-        params.is_emoji,
-        params.scale_factor,
-    );
-    params.subpixel_variant.x = variant;
-    at
+pub(super) fn panel_spot(origin: [f32; 2], [left, top]: [f32; 2], scale: f32) -> [i32; 2] {
+    [origin[0] - left, origin[1] - top].map(|v| (v * scale).round() as i32)
 }
 
 struct DesktopGlyphs {
@@ -92,13 +85,21 @@ impl GlyphSource for DesktopGlyphs {
             if is_emoji {
                 return Err(PaintError::Unsupported("color emoji"));
             }
+            if !(0. ..=4096.).contains(&(f32::from(size) * scale))
+                || !origin.iter().all(|v| (v * scale).is_finite())
+            {
+                return Err(Error::Limit.into());
+            }
             let mut params = parameters(font_id, glyph_id, size, false);
             params.scale_factor = scale;
-            let [x, y] = spot(origin, &mut params);
+            let [x, y] = panel_spot(origin, [0.; 2], scale);
             let ink = glyph(&mut cache, params, color).ok_or(Error::Resource)?;
             let width = ink.place.size.width.0 as usize;
             if ink.place.is_empty() {
                 continue;
+            }
+            if width.checked_mul(ink.place.size.height.0 as usize) != Some(ink.pixels.len()) {
+                return Err(Error::Resource.into());
             }
             let x = x.checked_add(ink.place.origin.x.0).ok_or(Error::Geometry)?;
             let y = y.checked_add(ink.place.origin.y.0).ok_or(Error::Geometry)?;
