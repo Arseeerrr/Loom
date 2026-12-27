@@ -974,9 +974,10 @@ impl Group {
                 Part::Glyph { origin, params, color, .. } => {
                     let mut params = RenderGlyphParams { scale_factor: resolution, ..params.clone() };
                     let is_emoji = params.is_emoji;
-                    let mut at = [origin[0] - left, origin[1] - top].map(|v| (v * resolution).round() as i32);
+                    let mut at = glyphs::panel_spot(*origin, [left, top], resolution);
                     if is_sharp {
-                        let spot = glyphs::spot(*origin, &mut params);
+                        let (spot, variant) = text::device_spot(*origin, params.font_size, is_emoji, resolution);
+                        params.subpixel_variant.x = variant;
                         at = [spot[0] - (left * resolution).round() as i32, spot[1] - (top * resolution).round() as i32];
                     }
                     let Glyph { place, pixels, .. } = glyph(glyphs, params, *color)?;
