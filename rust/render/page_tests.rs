@@ -122,11 +122,26 @@ fn software_letters_use_the_prepared_page_without_a_window() {
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
                 .collect();
-            for scale in [1., 2.] {
+            let scales: &[f32] = if name == "part" {
+                &[1., 2., 8.]
+            } else {
+                &[1., 2.]
+            };
+            for &scale in scales {
                 assert!(text::system().is_none());
-                let image = software_text_page(&bytes, scale)
-                    .unwrap_or_else(|e| panic!("{name} at {scale}x: {e:?}"));
+                let result = software_text_page(&bytes, scale);
                 assert!(text::system().is_none());
+                if name == "part" && scale < 8. || name == "edge" && scale == 1. {
+                    assert_eq!(
+                        result.err(),
+                        Some(loom_render::software::PaintError::Unsupported(
+                            "text between pixels"
+                        )),
+                        "{name} at {scale}x"
+                    );
+                    continue;
+                }
+                let image = result.unwrap_or_else(|e| panic!("{name} at {scale}x: {e:?}"));
                 let pixels = image.bgra().as_chunks::<4>().0;
                 let top = pixels.iter().map(|p| p[3]).max().unwrap();
                 assert_eq!(top == 0, name == "blank", "{name} at {scale}x");

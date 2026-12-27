@@ -1,7 +1,7 @@
 use super::{Edges, Error, Frame, PaintError, Painter, PictureLayer};
 use crate::{
     list::{MAX_COMMANDS, TextLine, frame_ok},
-    page_text::TextLayer,
+    page_text::{TextLayer, between_pixels},
     runtime::{Align, DisplayLayer, Rgba},
 };
 use loom_pixels::{Run, Runs};
@@ -37,6 +37,12 @@ impl Painter<'_> {
             return Err(Unsupported("text"));
         }
         let resources = self.runtime.resources;
+        if resources
+            .layout()
+            .is_some_and(|layout| between_pixels(layout, layer, frame, self.scale))
+        {
+            return Err(Unsupported("text between pixels"));
+        }
         let entry = match resources.text_layer(layer) {
             Some(cached) => cached?,
             None => TextLayer {
