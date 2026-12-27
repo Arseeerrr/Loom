@@ -75,6 +75,9 @@ pub(super) fn control(session: &Session<'_>, node: &AccessNode) -> Result<Allowe
     if waits(session, instance)? {
         return Ok(Allowed::default());
     }
+    if node.role == super::Role::ScrollBar {
+        return Ok(Allowed(Allowed::REVEAL.0 | Allowed::ADJUST.0 | Allowed::EDIT.0));
+    }
     let disabled = holds(session, instance, key::DISABLED)?;
     let kind = Kind::from_code(session.instances()[instance as usize].kind).unwrap_or(Kind::Group);
     let found = Allowed::REVEAL;
