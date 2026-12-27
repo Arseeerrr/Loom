@@ -21,6 +21,7 @@ ScrollView {
     }
 }.frame(width: 80, height: 64).id("list")
 @ glide 0:open 100:glide 150:tick 150:dark 200:tick 200:double 250:tick 250:rtl 300:tick 300:reduce 350:tick 2400:tick 3400:frame
+@ bottom 0:open 50:bottom 100:over 120:dark 140:rtl 160:double 180:release 230:tick 230:light 280:tick 1400:tick 2400:frame
 @ pull 0:open 100:pull 120:dark 140:rtl 160:double 180:release 230:tick 230:light 280:tick 1400:tick 2400:frame
 
 button 80 40
