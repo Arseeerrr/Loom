@@ -69,7 +69,7 @@ fn a_rolling_notch_ends_where_an_instant_one_does() {
     assert_eq!(play(PAGE, shared.into_iter(), true), instant);
 }
 
-fn play<'a>(source: &str, events: impl Iterator<Item = &'a str>, rolls: bool) -> Vec<String> {
+fn compiled(source: &str) -> Vec<u8> {
     let options = loom_compiler::Options {
         trust: loom_compiler::Trust::App,
         prelude: None,
@@ -79,11 +79,15 @@ fn play<'a>(source: &str, events: impl Iterator<Item = &'a str>, rolls: bool) ->
         lints: false,
         pixels: false,
     };
-    let document = loom_compiler::compile(source, &options)
+    loom_compiler::compile(source, &options)
         .unwrap()
         .document
         .encoded()
-        .unwrap();
+        .unwrap()
+}
+
+fn play<'a>(source: &str, events: impl Iterator<Item = &'a str>, rolls: bool) -> Vec<String> {
+    let document = compiled(source);
     let mut surface = Surface {
         viewport: Size {
             width: 300.,
@@ -162,4 +166,46 @@ fn play<'a>(source: &str, events: impl Iterator<Item = &'a str>, rolls: bool) ->
         shown.push(format!("{} {}", u8::from(consumed), rows.join(" ")));
     }
     shown
+}
+
+#[test]
+fn precise_pulls_keep_the_swift_offset_at_each_step() {
+    let source =
+        "ScrollView { Rect().frame(width: 200, height: 300) }.frame(width: 200, height: 200)";
+    let document = compiled(source);
+    let mut surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 200.,
+        },
+        ..Default::default()
+    };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut Host).unwrap();
+    for (index, expected) in [-4., -8., -12., -16., -20., -23., -27., -30., -33., -36.]
+        .into_iter()
+        .enumerate()
+    {
+        let time = 0.01 + index as f64 * 0.02;
+        surface.now = time;
+        let inputs = [
+            Input::RollsWheel(false),
+            Input::Wheel {
+                point: Point { x: 100., y: 50. },
+                dx: 0.,
+                dy: 60.,
+                phase: Phase::None,
+                momentum: Phase::None,
+                precise: true,
+                modifiers: 0,
+                inverted: false,
+            },
+        ]
+        .map(|event| TimedInput { time, event });
+        let (snapshot, _) = page
+            .step_inputs(&[], &inputs, surface, &mut Host, |_, _, _| Tap::default())
+            .unwrap();
+        let scroll = snapshot.layout.element(0).unwrap();
+        let value = snapshot.layout.layout.tree.offset(scroll).y;
+        assert_eq!(value, expected, "pull {}", index + 1);
+    }
 }
