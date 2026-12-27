@@ -108,7 +108,7 @@ def shorter(items):
     while size:
         for i in range(0, len(items), size):
             yield items[:i] + items[i + size:]
-        size //= 2
+        size = (size + 1) // 2 if size > 1 else 0
 
 
 def smaller(source, scenario):

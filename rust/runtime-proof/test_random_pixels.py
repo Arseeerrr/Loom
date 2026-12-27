@@ -7,6 +7,15 @@ from check_random_pixels import decorate, examples, group_key, minimize, replay
 
 
 class RandomPixels(unittest.TestCase):
+    def test_six_character_label_can_drop_a_two_character_prefix(self):
+        diff = dict(step=0, scale=1, pixels=2, swiftRGBA=[1, 2, 3, 255], rustRGBA=[0, 0, 0, 255])
+
+        def replay(body, case):
+            return [diff] if body in ('Text("Привет")', 'Text("ивет")') else []
+
+        body, _, _ = minimize('Text("Привет")', dict(actions=[]), diff, replay)
+        self.assertEqual(body, 'Text("ивет")')
+
     def test_isolate_a_label_that_agrees_at_the_minimum_width(self):
         source = 'VStack {\n    Text("Привет").font(size: 22)\n}\n'
         case = dict(width=320, height=96, actions=[])
