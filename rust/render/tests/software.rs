@@ -303,6 +303,129 @@ fn shaped_line_clips_at_the_left_edge_and_keeps_coverage() {
 }
 
 #[test]
+fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
+    use loom_render::{
+        TableRange,
+        page_text::{QuoteBox, TextBackground, TextLayer},
+        runtime::{Align, Bindings, DisplayLayer, Op, Rgba},
+        search_icon::{IconMark, SearchIcon},
+    };
+
+    struct Labels(TextLine);
+    impl Bindings for Labels {
+        fn text(
+            &self,
+            _: &DisplayLayer,
+            _: Frame,
+            _: Rgba,
+            _: Align,
+        ) -> Result<&[TextLine], Error> {
+            Ok(std::slice::from_ref(&self.0))
+        }
+    }
+
+    struct Cached<'a>(TextLayer<'a>);
+    impl Bindings for Cached<'_> {
+        fn text_layer(&self, _: &DisplayLayer) -> Option<Result<TextLayer<'_>, Error>> {
+            Some(Ok(self.0))
+        }
+    }
+
+    let mut display = Display::default();
+    display.layers.push(DisplayLayer {
+        element: 0,
+        instance: 0,
+        frame: frame(),
+        clip: frame(),
+        opacity: 0.5,
+        ops: 0,
+    });
+    display.ops.push(Op::Text {
+        frame: frame(),
+        color: [1.; 4],
+        align: Align::Start,
+    });
+    let list = DisplayList {
+        commands: &[Command::Layers(TableRange { start: 0, count: 1 })],
+        ..Default::default()
+    };
+    let draw = |resources: &dyn Bindings| {
+        paint_with_text(
+            surface(2.),
+            list,
+            RuntimeFrame {
+                display: &display,
+                resources,
+            },
+            &Letters,
+        )
+    };
+    assert_eq!(
+        paint(surface(2.), list, &display).err(),
+        Some(PaintError::Unsupported("text"))
+    );
+    let image = draw(&Labels(letter())).unwrap();
+    assert_eq!(image.bgra().as_chunks::<4>().0[32], [0, 0, 64, 64]);
+    let entry = TextLayer {
+        lines: &[letter()],
+        turns: &[],
+        attachments: &[],
+        icons: &[],
+        backgrounds: &[],
+        spoilers: &[],
+        quote: None,
+        clip: None,
+    };
+    assert_eq!(draw(&Cached(entry)).unwrap().bgra(), image.bgra());
+    let backgrounds = [TextBackground {
+        frame: frame(),
+        radius: 0.,
+        color: 0,
+    }];
+    let spoilers = [frame()];
+    let icons = [IconMark {
+        frame: frame(),
+        color: 0,
+        icon: SearchIcon::Clear,
+    }];
+    let quote = Some(QuoteBox {
+        frame: frame(),
+        fill: 0,
+        color: 0,
+        header: None,
+    });
+    for (layer, reason) in [
+        (
+            TextLayer {
+                backgrounds: &backgrounds,
+                ..entry
+            },
+            "text background",
+        ),
+        (
+            TextLayer {
+                spoilers: &spoilers,
+                ..entry
+            },
+            "text spoiler",
+        ),
+        (
+            TextLayer {
+                icons: &icons,
+                ..entry
+            },
+            "text icon",
+        ),
+        (TextLayer { quote, ..entry }, "text quote"),
+    ] {
+        assert_eq!(
+            draw(&Cached(layer)).err(),
+            Some(PaintError::Unsupported(reason))
+        );
+    }
+}
+
+#[test]
 fn malformed_groups_and_out_of_range_geometry_are_rejected() {
     let content = Display::default();
     let group = DisplayList {
