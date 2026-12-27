@@ -118,6 +118,16 @@
       ]
     },
     {
+      "about": "tab during a programmatic turn",
+      "frames": 44,
+      "events": [
+        {"at": 0.05, "kind": "select", "index": 1},
+        {"at": 0.13, "kind": "click", "phase": "began", "x": 330, "y": 24},
+        {"at": 0.15, "kind": "click", "phase": "ended", "x": 330, "y": 24},
+        {"at": 0.65, "kind": "frame"}
+      ]
+    },
+    {
       "about": "page selects a tab",
       "frames": 80,
       "events": [
