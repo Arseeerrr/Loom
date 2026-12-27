@@ -2655,14 +2655,19 @@ fn a_shimmer_uses_the_swift_limits_for_its_origin_band_and_duration() {
 
 #[test]
 fn a_single_shimmer_color_falls_back_to_a_still_gradient() {
+    use loom_render::scene_drawing::SceneDrawing;
     use loom_runtime::page::{Page, Surface};
 
     let bytes = compiled(r##"Rect().gradient(type: "shimmer", colors: ["#dddddd"]).frame(width: 100, height: 40)"##);
     let surface = Surface { viewport: Size { width: 100., height: 40. }, now: 1.5, ..Surface::default() };
     let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
-    let scene = page.snapshot().unwrap().display.drawing().unwrap();
-    let gray = 0xdd as f64 / 255.;
-    assert_eq!(scene.stops, [(0., [gray, gray, gray, 1.]), (1., [gray, gray, gray, 1.])]);
+    let shot = page.snapshot().unwrap();
+    let scene = shot.display.drawing().unwrap();
+    let frame = Frame { width: 100., height: 40., ..Frame::default() };
+    let drawing = SceneDrawing::new(scene, frame, &(), shot.display).unwrap();
+    let list = drawing.list();
+    let stops = list.quads[0].gradient.unwrap().stops.slice(list.stops).unwrap();
+    assert_eq!(stops.iter().map(|s| (s.at, s.color)).collect::<Vec<_>>(), [(0., 0xddddddff), (1., 0xddddddff)]);
     assert_eq!(scene.wake, None);
 }
 
