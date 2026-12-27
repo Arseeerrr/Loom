@@ -1,0 +1,125 @@
+window 400 ltr
+back
+root
+escape
+begin 5
+push B
+wait 60
+escape
+wait 500
+sheet on
+escape
+left
+command
+pointer
+begin 5
+sheet off
+begin 5 horizontal
+begin 5 diagonal
+begin 0
+begin -5
+begin 5
+move 5 10
+move 100 180
+end 120
+wait 80
+begin 5
+wait 500
+begin 5
+move 5 10
+move 101 180
+end 120
+wait 70
+wait 500
+
+window 320 rtl
+push B full
+wait 500
+begin 4
+begin -4
+move -4 20
+move -1000 140
+move 140 130
+cancel 5
+wait 60
+wait 500
+begin -4
+move -4 20
+move -145 130
+move 201 120
+move -45 120
+end 120
+wait 500
+begin -4
+move -4 20
+move -201 130
+end 100
+wait 60
+wait 500
+
+window 1200 ltr
+push B
+wait 500
+begin 4
+move 4 8
+move 65 8
+end 100
+wait 500
+begin 4
+move 4 8
+move 65 8
+end 5
+wait 60
+wait 500
+
+window 500 ltr
+push B
+wait 500
+push C
+wait 500
+back
+wait 90
+push D
+wait 80
+wait 250
+root
+wait 200
+left
+wait 500
+command
+push E
+wait 500
+pointer
+push F
+wait 500
+escape
+push G
+wait 500
+push H
+wait 500
+push I
+wait 500
+root
+wait 70
+wait 500
+
+window 360 ltr reduced
+header 40
+push B disabled
+wait 80
+wait 500
+begin 5
+push C distance
+wait 500
+begin 4
+move 4 8
+move 60 8
+end 5
+wait 500
+begin 5
+move 5 10
+move 200 200
+cancel 20
+wait 500
+back
+wait 500
