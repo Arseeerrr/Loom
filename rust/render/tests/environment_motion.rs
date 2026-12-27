@@ -27,11 +27,17 @@ use loom_runtime::{
     session::{Event, Input},
 };
 
-fn label_size(action: &str) -> Size {
-    let line = if action == "large" { 24. } else { 16. };
-    Size {
-        width: 4. * line / 2.,
-        height: line,
+fn swift_label_size(action: &str) -> Size {
+    match action {
+        "normal" => Size {
+            width: 34.,
+            height: 16.,
+        },
+        "large" => Size {
+            width: 59.,
+            height: 31.,
+        },
+        _ => unreachable!(),
     }
 }
 
@@ -103,7 +109,7 @@ fn send(page: &mut Page<'_>, surface: &mut Surface, host: &mut Host, action: &st
             events.extend(change(page, "env.reduceMotion", true));
         }
         "large" | "normal" => {
-            host.label = label_size(action);
+            host.label = swift_label_size(action);
             surface.resources += 1;
         }
         "down" => {
@@ -357,13 +363,23 @@ fn reading(
     ]
 }
 
+const CHANNELS: [&str; 7] = [
+    "environment",
+    "state",
+    "calls",
+    "frames",
+    "position",
+    "next frame",
+    "pixels",
+];
+
 fn replay(page_bytes: &[u8], viewport: Size, name: &str, events: &[&str]) -> Vec<[String; 7]> {
     let mut surface = Surface {
         viewport,
         ..Surface::default()
     };
     let mut host = Host {
-        label: label_size("normal"),
+        label: swift_label_size("normal"),
     };
     let mut page = Page::open_bytes(page_bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
     let mut flight = None;
@@ -387,9 +403,88 @@ fn replay(page_bytes: &[u8], viewport: Size, name: &str, events: &[&str]) -> Vec
     readings
 }
 
+fn differences(
+    name: &str,
+    events: &[&str],
+    expected: &[[&str; 7]],
+    actual: &[[String; 7]],
+) -> Vec<String> {
+    let mut result = Vec::new();
+    assert_eq!(expected.len(), actual.len());
+    for (step, (want, got)) in expected.iter().zip(actual).enumerate() {
+        for (i, key) in CHANNELS.iter().enumerate() {
+            if want[i] != got[i] {
+                result.push(format!(
+                    "{name} step {step} {} {key}: Swift {} Rust {}",
+                    events[step], want[i], got[i]
+                ));
+            }
+        }
+    }
+    result
+}
+
+const KNOWN: &[&str] = &[
+    "scale step 4 600:double position: Swift x=8 Rust x=4",
+    "scale step 4 600:double next frame: Swift rest Rust frame",
+    "scale step 4 600:double pixels: Swift 8xwwwwwwwwwwwwwwwwrrrrrrrrwwwwwwww Rust 8xwwwwwwwwrrrrrrrrwwwwwwwwwwwwwwww",
+    "scale step 5 850:frame position: Swift x=8 Rust x=6",
+    "scale step 5 850:frame next frame: Swift rest Rust frame",
+    "scale step 5 850:frame pixels: Swift 8xwwwwwwwwwwwwwwwwrrrrrrrrwwwwwwww Rust 8xwwwwwwwwwwwwrrrrrrrrwwwwwwwwwwww",
+    "scale step 6 850:single position: Swift x=8 Rust x=6",
+    "scale step 6 850:single next frame: Swift rest Rust frame",
+    "scale step 6 850:single pixels: Swift 4xwwwwwwwwrrrrwwww Rust 4xwwwwwwrrrrwwwwww",
+    "direction step 3 600:rtl next frame: Swift rest Rust frame",
+    "direction step 4 850:frame next frame: Swift rest Rust frame",
+    "direction step 5 850:ltr position: Swift x=8 Rust x=4",
+    "direction step 5 850:ltr next frame: Swift rest Rust frame",
+    "direction step 6 1200:frame position: Swift x=8 Rust x=5.4",
+    "direction step 6 1200:frame next frame: Swift rest Rust frame",
+    "glide step 0 0:open next frame: Swift frame Rust rest",
+    "glide step 5 200:double next frame: Swift frame Rust rest",
+    "glide step 6 250:tick next frame: Swift frame Rust rest",
+    "glide step 7 250:rtl next frame: Swift frame Rust rest",
+    "glide step 8 300:tick next frame: Swift frame Rust rest",
+    "glide step 9 300:reduce next frame: Swift frame Rust rest",
+    "bottom step 0 0:open next frame: Swift frame Rust rest",
+    "bottom step 1 50:bottom next frame: Swift frame Rust rest",
+    "bottom step 2 100:over next frame: Swift frame Rust rest",
+    "bottom step 5 160:double next frame: Swift frame Rust rest",
+    "bottom step 7 230:tick next frame: Swift frame Rust rest",
+    "bottom step 8 230:light next frame: Swift frame Rust rest",
+    "pull step 0 0:open next frame: Swift frame Rust rest",
+    "pull step 4 160:double next frame: Swift frame Rust rest",
+    "pull step 6 230:tick next frame: Swift frame Rust rest",
+    "pull step 7 230:light next frame: Swift frame Rust rest",
+    "held step 1 10:down next frame: Swift rest Rust frame",
+    "held step 2 40:dark next frame: Swift rest Rust frame",
+    "held step 3 60:double next frame: Swift rest Rust frame",
+    "held step 4 80:rtl next frame: Swift rest Rust frame",
+    "held step 6 120:up next frame: Swift rest Rust frame",
+    "held step 7 1000:frame next frame: Swift rest Rust frame",
+    "disabled step 2 10:down next frame: Swift rest Rust frame",
+    "disabled step 3 40:dark next frame: Swift rest Rust frame",
+    "disabled step 4 60:double next frame: Swift rest Rust frame",
+    "disabled step 5 80:rtl next frame: Swift rest Rust frame",
+    "disabled step 7 120:up next frame: Swift rest Rust frame",
+    "disabled step 8 1000:frame next frame: Swift rest Rust frame",
+    "open-menu step 5 100:down next frame: Swift rest Rust frame",
+    "open-menu step 6 120:up next frame: Swift rest Rust frame",
+    "selection step 4 70:rtl position: Swift - Rust selection=1..3 key=true",
+    "selection step 5 90:inactive position: Swift - Rust selection=1..3 key=false",
+    "selection step 6 110:light position: Swift - Rust selection=1..3 key=false",
+    "selection step 7 130:active position: Swift - Rust selection=1..3 key=true",
+    "font step 2 30:large frames: Swift label=75,16,34,16 tail=109,16,16,16 Rust label=62,8,59,31 tail=121,16,16,16",
+    "font step 3 40:frame frames: Swift label=75,16,34,16 tail=109,16,16,16 Rust label=62,8,59,31 tail=121,16,16,16",
+    "font step 5 70:normal frames: Swift label=79,8,59,31 tail=63,16,16,16 Rust label=91,16,34,16 tail=75,16,16,16",
+    "font step 6 80:frame frames: Swift label=79,8,59,31 tail=63,16,16,16 Rust label=91,16,34,16 tail=75,16,16,16",
+    "font step 7 90:up frames: Swift label=79,8,59,31 tail=63,16,16,16 Rust label=91,16,34,16 tail=75,16,16,16",
+];
+
 #[test]
 fn replay_live_environment_changes() {
     let input = include_str!("fixtures/environment-motion.txt").replace("\r\n", "\n");
+    let mut swift = include_str!("fixtures/environment-swift.txt").lines();
     let options = Options {
         trust: loom_compiler::Trust::App,
         prelude: None,
@@ -399,6 +494,7 @@ fn replay_live_environment_changes() {
         lints: false,
         pixels: false,
     };
+    let mut gaps = Vec::new();
     let mut steps = 0;
     let mut pairs = 0;
     for block in input.trim().split("\n\n") {
@@ -418,23 +514,44 @@ fn replay_live_environment_changes() {
             .unwrap();
         for case in cases {
             let (name, line) = case.split_once(' ').unwrap();
+            assert_eq!(swift.next(), Some(name));
             let events: Vec<_> = line.split_whitespace().collect();
+            let expected: Vec<[_; 7]> = events
+                .iter()
+                .map(|&event| {
+                    let mut row = swift.next().unwrap().split(" | ");
+                    assert_eq!(row.next(), Some(event));
+                    row.collect::<Vec<_>>().try_into().unwrap()
+                })
+                .collect();
             let actual = replay(&bytes, viewport, name, &events);
-            println!("{name}");
-            for (event, row) in events.iter().zip(&actual) {
-                println!("{event} | {}", row.join(" | "));
+            let found = differences(name, &events, &expected, &actual);
+            if !found.is_empty() {
+                println!("{name}: {line}\n{}", found.join("\n"));
             }
+            gaps.extend(found);
             if name == "theme" {
                 let mut omitted = events.clone();
                 assert_eq!(omitted[4], "600:dark");
                 omitted[4] = "600:frame";
                 let broken = replay(&bytes, viewport, name, &omitted);
+                let faults = differences(name, &events, &expected, &broken);
                 assert_eq!(&actual[..4], &broken[..4]);
+                assert_eq!(actual[4][6], expected[4][6]);
                 assert_ne!(actual[4][6], broken[4][6]);
+                assert!(
+                    faults
+                        .iter()
+                        .any(|d| d.starts_with("theme step 4 600:dark pixels:")),
+                    "{faults:?}"
+                );
             }
             pairs += 1;
-            steps += actual.len();
+            steps += events.len();
         }
     }
-    assert_eq!((pairs, steps), (15, 143));
+    assert!(swift.next().is_none());
+    println!("{pairs} pairs, {steps} steps, {} differences", gaps.len());
+    assert_eq!((pairs, steps), (16, 154));
+    assert_eq!(gaps, KNOWN);
 }

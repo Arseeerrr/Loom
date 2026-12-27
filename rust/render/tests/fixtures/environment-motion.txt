@@ -59,6 +59,7 @@ state name = "Loom"
 TextField("Name", text: $name).frame(width: 160, height: 32).id("field")
     .onFocus { emit("focus", focused) }
 @ selection 0:open 10:select 30:dark 50:double 70:rtl 90:inactive 110:light 130:active 150:blur 1000:frame 2000:frame
+@ window 0:open 10:select 30:inactive 50:dark 70:active 90:blur 1000:frame 2000:frame
 
 label 200 48
 state held = false
@@ -66,7 +67,7 @@ HStack(spacing: 0) {
     Text("Loom").font(.body).id("label")
     Rect().fill(.accent).frame(width: 16, height: 16).id("tail")
 }.frame(width: 200, height: 48).onPress { held = pressed; emit("hold", pressed) }
-@ font 0:open 10:down 30:large 50:rtl 70:normal 90:up 1000:frame 2000:frame
+@ font 0:open 10:down 30:large 40:frame 50:rtl 70:normal 80:frame 90:up 100:ltr 1000:frame 2000:frame
 
 sheet 200 120
 ZStack(alignment: .topLeading) {
