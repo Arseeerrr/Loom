@@ -341,6 +341,10 @@ impl NativePage {
         self.tooltip.prepare(&mut self.resources.tooltip, &mut self.paragraphs, snapshot)
     }
 
+    pub(super) fn plays(&self) -> bool {
+        self.players.moves()
+    }
+
     fn generation(&self) -> u64 {
         self.scenes.generation()
             .wrapping_add(self.tokens.generation)
@@ -427,6 +431,7 @@ impl NativePage {
             self.text_cache.begin(env);
             self.labels.begin(env);
             self.letters.begin();
+            self.players.set_session(snapshot.session_id);
             self.rolls.begin(snapshot.session_id);
             self.tokens
                 .begin(snapshot.session_id, &mut self.resources.token_fields);
@@ -616,9 +621,7 @@ impl NativePage {
             return Err((format!("picture {name}"), Error::Resource));
         }
         self.players.begin(time, strict || loom_host_active(), snapshot.session.instances().iter().map(|i| i.identity.0));
-        if self.pictures.advance(&mut self.resources.images, time) {
-            self.players.play_images();
-        }
+        self.pictures.advance(&mut self.resources.images, time, &mut self.players);
         Ok(())
     }
 }
@@ -975,8 +978,8 @@ impl DesktopPage {
     }
 
     pub(crate) fn plays(&self) -> bool {
-        self.root.players.moves()
-            || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children & (1 << i) != 0 && page.players.moves())
+        self.root.plays()
+            || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children & (1 << i) != 0 && page.plays())
     }
 
     pub(crate) fn wait(&self, handle: u64, time: f64) -> f64 {
