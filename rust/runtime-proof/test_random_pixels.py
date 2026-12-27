@@ -7,6 +7,27 @@ from check_random_pixels import decorate, examples, group_key, minimize, replay
 
 
 class RandomPixels(unittest.TestCase):
+    def test_isolate_a_label_only_if_its_removal_clears_the_opening_difference(self):
+        source = '''VStack {
+    Text("Loom")
+    Text("مرحبا").font(size: 22)
+}
+'''
+        target = dict(step=0, scale=1, pixels=3, swiftRGBA=[1, 2, 3, 255], rustRGBA=[0, 0, 0, 255])
+        case = dict(width=320, height=96, actions=[{"advance": 5}])
+        white = dict(target, host="white", pixels=2, rustRGBA=[255, 255, 255, 255])
+
+        def replay(body, scenario, scales):
+            if scenario["width"] == 16:
+                return [white] if "حبا" in body or "Loom" in body else []
+            return [target] if "مرحبا" in body and "font" in body else []
+
+        (body, reduced, diff), = examples(source, case, target, replay)
+        self.assertEqual(body.strip(), 'Text("حبا")')
+        self.assertEqual(reduced, dict(width=16, height=96, actions=[]))
+        self.assertEqual(diff, white)
+        self.assertEqual(case["width"], 320)
+
     def test_white_host_can_reveal_black_text(self):
         blank = dict(status="equal", steps=1, nonuniformFrames=0)
         white = dict(blank, nonuniformFrames=1)

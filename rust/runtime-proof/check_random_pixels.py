@@ -146,6 +146,10 @@ def smaller(source, scenario):
         yield source[:match.start()] + source[match.end():], scenario
     for match in re.finditer(r'\.onTap \{[^{}]*\}', source):
         yield source[:match.start()] + source[match.end():], scenario
+    for label in re.finditer(r'Text\("([^"\\]+)"\)', source):
+        for value in shorter(label[1]):
+            if value:
+                yield source[:label.start(1)] + value + source[label.end(1):], scenario
     for match in re.finditer(r'titles: (\[[^\]]*\])', source):
         for reduced in shorter(json.loads(match[1])):
             yield source[:match.start(1)] + json.dumps(reduced) + source[match.end(1):], scenario
@@ -210,6 +214,21 @@ def examples(source, scenario, target, replay):
     def reduce(body, case, difference):
         scale = difference["scale"]
         return minimize(body, case, difference, lambda s, c: replay(s, c, (scale,)))
+
+    if target["step"] == 0 and scenario.get("width", 0) > 16:
+        opening = dict(scenario, actions=[])
+        narrow = {k: v for k, v in dict(opening, width=16).items() if k != "libraries"}
+        for label in re.finditer(r'Text\("([^"\\]+)"\)', source):
+            without = source[:label.start(1)] + source[label.end(1):]
+            try:
+                if replay(without, opening, (target["scale"],)):
+                    continue
+                differences = replay(label[0], narrow, (target["scale"],))
+            except (subprocess.CalledProcessError, ValueError):
+                continue
+            if differences:
+                yield reduce(label[0], narrow, differences[0])
+                return
 
     example = reduce(source, scenario, target)
     yield example
