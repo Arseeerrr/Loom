@@ -593,6 +593,14 @@ class PixelComparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(io.BytesIO(left), io.BytesIO(invalid), 3, 1, [], count_pixels=True)
 
+    def test_count_preserves_the_first_pixel_and_finds_the_most_frequent_pair(self):
+        edge, ink, other = (bytes([x, 1, 2, 255]) for x in (10, 11, 12))
+        left = frame(0, 1, 1, 34, edge + ink * 33)
+        right = frame(0, 1, 1, 34, ink + other * 33)
+        diff = compare(io.BytesIO(left), io.BytesIO(right), 1, 1, [], count_pixels=True)["differences"][0]
+        self.assertEqual((diff["pixels"], diff["swiftRGBA"], diff["rustRGBA"]), (34, list(edge), list(ink)))
+        self.assertEqual(diff["commonRGBA"], [list(ink), list(other)])
+
     def test_content_scenario_uses_empty_inputs_and_respects_nonvisual_roots(self):
         states = 'state label = ""\nstate size = [0, 0]\nstate width = 42\nstate visible = false\n'
         for root in ("", "Spacer()", "Group {}", "VStack {}"):

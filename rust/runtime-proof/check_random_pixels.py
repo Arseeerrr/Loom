@@ -55,7 +55,7 @@ def pictures(root):
             (folder / picture_key(dict(name="landscape"))).write_bytes(landscape("landscape", mode, scale))
 
 
-def replay(swift, native, source, scenario, libraries=None, fault=False):
+def replay(swift, native, source, scenario, libraries=None, fault=False, scales=(1, 2)):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         path = root / "page.loom"
@@ -72,9 +72,9 @@ def replay(swift, native, source, scenario, libraries=None, fault=False):
         if fault:
             actions = [{"set": {"changed": True}}, *scenario["actions"][1:]]
             (bundle / "page.mock.json").write_text(json.dumps(dict(scenario, actions=actions)))
-        result = page(row, swift, native, 120, root, count_pixels=True)
+        result = page(row, swift, native, 120, root, scales=scales, count_pixels=True)
         differences = []
-        for scale in (1, 2):
+        for scale in scales:
             frame = result.get(str(scale), result)
             if (frame.get("steps") != steps or frame.get("unboundMedia")
                     or (frame["status"] == "equal" and not frame["nonuniformFrames"])
@@ -111,6 +111,14 @@ def smaller(source, scenario):
     for reduced in shorter(actions):
         yield source, dict(scenario, actions=reduced)
     lines = source.splitlines(keepends=True)
+    if not actions:
+        for titles in re.finditer(r'Segments\(titles: (\[[^\]]*\]), binding: \$(\w+)\)', source):
+            selection = re.search(rf"^state {titles[2]} = (\d+)$", source, re.MULTILINE)
+            if selection:
+                for values in ("[]", '[""]', titles[1]):
+                    yield f"Segments(titles: {values}, selected: {selection[1]})\n", scenario
+            states = "".join(s for s in lines if s.startswith("state "))
+            yield states + titles[0] + "\n", scenario
     stack = []
     spans = []
     for i, line in enumerate(lines):
@@ -125,11 +133,16 @@ def smaller(source, scenario):
         elif not text.startswith(("state ", "import ", "on ")):
             spans.append((i, i + 1, None))
     for start, end, close in sorted(spans, key=lambda span: span[0] - span[1]):
-        if close is not None and lines[start].lstrip().startswith(("VStack", "HStack", "ZStack")):
+        if close is not None and lines[start].lstrip().startswith(("VStack", "HStack", "ZStack", "if ")):
             yield "".join(lines[:start] + lines[start + 1:close] + lines[end:]), scenario
         yield "".join(lines[:start] + lines[end:]), scenario
     for match in re.finditer(r'(?<=\S)\.(?:frame|transition|font|id|disabled)\([^()]*\)', source):
         yield source[:match.start()] + source[match.end():], scenario
+    for match in re.finditer(r'\.onTap \{[^{}]*\}', source):
+        yield source[:match.start()] + source[match.end():], scenario
+    for match in re.finditer(r'titles: (\[[^\]]*\])', source):
+        for reduced in shorter(json.loads(match[1])):
+            yield source[:match.start(1)] + json.dumps(reduced) + source[match.end(1):], scenario
     rows = re.search(r"state rows = (\[[^\]]*\])", source)
     if rows:
         for reduced in shorter(json.loads(rows[1])):
@@ -155,14 +168,16 @@ def minimize(source, scenario, target, replay):
     scenario = dict(scenario, actions=scenario["actions"][:target["step"]])
     seen = set()
 
+    def colors(d):
+        return d.get("commonRGBA", [d["swiftRGBA"], d["rustRGBA"]])
+
     def reproduce(body, case):
         key = body, json.dumps(case)
         if key in seen:
             return None
         seen.add(key)
         for d in replay(body, case):
-            if d["step"] == len(case["actions"]) and all(
-                    d[k] == target[k] for k in ("scale", "swiftRGBA", "rustRGBA")):
+            if d["step"] == len(case["actions"]) and d["scale"] == target["scale"] and colors(d) == colors(target):
                 return d
 
     result = reproduce(source, scenario)
@@ -196,14 +211,16 @@ def check(generator, swift, native, seed, groups):
         source, scenario = decorate(seed, path.read_text(encoding="utf-8"), scenario)
         libraries = path.with_suffix(".libraries.json").read_bytes()
 
-    def draw(body, case):
-        return replay(swift, native, body, case, libraries if "import api" in body else None)
-
-    differences = draw(source, scenario)
+    differences = replay(swift, native, source, scenario, libraries)
     for difference in differences:
         print(json.dumps(dict(seed=seed, **difference)), flush=True)
     if not differences:
         return True
+
+    def draw(body, case):
+        return replay(swift, native, body, case, libraries if "import api" in body else None,
+                      scales=(differences[0]["scale"],))
+
     source, scenario, first = minimize(source, scenario, differences[0], draw)
     key = group_key(source, scenario["actions"])
     group = groups.setdefault(key, dict(seeds=[]))

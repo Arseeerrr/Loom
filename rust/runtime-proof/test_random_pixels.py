@@ -42,6 +42,36 @@ VStack {
         self.assertEqual(scenario["actions"], [{"set": {"rows": [4]}}, {"scroll": 5}])
         self.assertEqual(result, dict(target, step=2))
 
+    def test_reduction_can_drop_an_unrelated_earlier_edge_and_a_tap_handler(self):
+        source = '''import api
+state tab = 0
+state receipts = 0
+on received() { receipts += 1 }
+VStack {
+    Text("edge")
+    Segments(titles: ["A", "B", "C"], binding: $tab).onTap { api.note("tab", tab) }.id("tabs")
+}
+'''
+        colors = [[244, 244, 245, 255], [0, 0, 0, 255]]
+        target = dict(step=0, scale=1, swiftRGBA=[36, 129, 204, 255], rustRGBA=[36, 129, 203, 255],
+                      commonRGBA=colors)
+
+        def replay(body, case):
+            if "Segments(" not in body:
+                return [dict(target, commonRGBA=colors[::-1])]
+            if "edge" in body:
+                return [target]
+            return [dict(target, swiftRGBA=colors[0], rustRGBA=colors[1])]
+
+        body, case, result = minimize(source, dict(actions=[], libraries={}), target, replay)
+        self.assertNotIn("api", body)
+        self.assertNotIn("libraries", case)
+        self.assertNotIn("Text", body)
+        self.assertNotIn("onTap", body)
+        self.assertNotIn('"A"', body)
+        self.assertIn("Segments(", body)
+        self.assertEqual(result["commonRGBA"], colors)
+
     def test_reduction_rejects_a_failure_that_does_not_repeat(self):
         target = dict(step=0, scale=1, swiftRGBA=[1, 2, 3, 255], rustRGBA=[0, 0, 0, 0])
         with self.assertRaisesRegex(ValueError, "did not repeat"):

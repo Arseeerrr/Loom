@@ -152,6 +152,7 @@ def compare(left, right, steps, scale, sizes, signature=b"LPX1", *, count_pixels
         first_pixel = None
         solid = True
         difference = None
+        colors = Counter() if count_pixels and not differences else None
         for y in range(0, height, 32):
             length = min(32, height - y) * width * 4
             a, b = read(left, length, "Swift", step), read(right, length, "Rust", step)
@@ -170,7 +171,15 @@ def compare(left, right, steps, scale, sizes, signature=b"LPX1", *, count_pixels
                     return dict(status="different", **difference)
                 difference["pixels"] = 0
                 differences.append(difference)
-            difference["pixels"] += sum(x != y for x, y in zip(memoryview(a).cast("I"), memoryview(b).cast("I")))
+            pairs = zip(memoryview(a).cast("I"), memoryview(b).cast("I"))
+            if colors is None:
+                difference["pixels"] += sum(x != y for x, y in pairs)
+            else:
+                colors.update((x, y) for x, y in pairs if x != y)
+        if colors:
+            difference["pixels"] = sum(colors.values())
+            pair, _ = colors.most_common(1)[0]
+            difference["commonRGBA"] = [list(struct.pack("=I", color)) for color in pair]
         varied += not solid
     if left.read(1) or right.read(1):
         raise ValueError("extra pixel frames")
