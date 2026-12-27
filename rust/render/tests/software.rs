@@ -303,6 +303,49 @@ fn shaped_line_clips_at_the_left_edge_and_keeps_coverage() {
 }
 
 #[test]
+fn malformed_glyph_masks_are_refused_even_beyond_the_clip() {
+    struct Mask(usize, usize, f32);
+    impl GlyphSource for Mask {
+        fn masks(
+            &self,
+            _: TextLine,
+            _: f32,
+            draw: &mut dyn FnMut(GlyphMask<'_>) -> Result<(), PaintError>,
+        ) -> Result<(), PaintError> {
+            draw(GlyphMask {
+                origin: [i32::MAX, i32::MIN],
+                width: self.0,
+                coverage: &[255; 4097][..self.1],
+                rgba: [1., 0., 0., self.2],
+            })
+        }
+    }
+
+    let list = DisplayList {
+        commands: &[Command::Text(0)],
+        text: &[letter()],
+        ..Default::default()
+    };
+    let frame = RuntimeFrame {
+        display: &Display::default(),
+        resources: &(),
+    };
+    let draw = |mask: &Mask| paint_with_text(surface(1.), list, frame, mask);
+    for (mask, error) in [
+        (Mask(0, 0, 1.), Error::Resource),
+        (Mask(2, 3, 1.), Error::Resource),
+        (Mask(1, 1, -0.5), Error::Resource),
+        (Mask(1, 1, f32::NAN), Error::Resource),
+        (Mask(1, 4097, 1.), Error::Limit),
+        (Mask(4097, 4097, 1.), Error::Limit),
+    ] {
+        assert_eq!(draw(&mask).err(), Some(PaintError::Invalid(error)));
+    }
+    let image = draw(&Mask(4096, 4096, 1.)).unwrap();
+    assert!(image.bgra().iter().all(|&b| b == 0));
+}
+
+#[test]
 fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
     use loom_render::{
         TableRange,
