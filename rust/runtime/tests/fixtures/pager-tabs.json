@@ -1,0 +1,196 @@
+{
+  "page": {
+    "width": 400, "height": 248,
+    "loom": [
+      "meta tabGroup = \"tabs\"",
+      "meta tabGroupState = \"group\"",
+      "state page = 0",
+      "state group = [\"selected\": 0]",
+      "state locked = false",
+      "state calls = []",
+      "on tabPreview(index, animated) { calls.append([\"preview\", index, animated]) }",
+      "on tabSelect(index, dragged) {",
+      "    calls.append([\"select\", index, dragged])",
+      "    page = index",
+      "    group = [\"selected\": page]",
+      "}",
+      "on tabRepeat(index) { calls.append([\"repeat\", index]) }",
+      "on jump(index) {",
+      "    calls.append([\"jump\", index])",
+      "    page = index",
+      "    group = [\"selected\": page]",
+      "}",
+      "VStack(spacing: 0) {",
+      "    ZStack(alignment: .topLeading) {",
+      "        ZStack(alignment: .topLeading) {",
+      "            for i in range(3) key i {",
+      "                Rect().frame(width: 130, height: 40).margin(leading: 5 + i * 130, top: 4).id(\"tabs.item.\" + str(i))",
+      "            }",
+      "        }.id(\"tabs.items\").frame(width: 400, height: 48)",
+      "    }.id(\"tabs\").frame(width: 400, height: 48)",
+      "    Pager(selection: $page) {",
+      "        ScrollView {",
+      "            List(spacing: 0) { for i in range(20) key i { Rect().frame(height: 40).fillWidth() } }",
+      "        }.id(\"list\")",
+      "        Rect().fill(\"#00ff00\").fillWidth().fillHeight()",
+      "        Rect().fill(\"#0000ff\").fillWidth().fillHeight()",
+      "    }.frame(width: 400, height: 200).id(\"pager\").disabled(locked)",
+      "        .onChange { calls.append([\"change\", newValue]); group = [\"selected\": newValue] }",
+      "        .onPage { calls.append([\"page\", position, animated]) }",
+      "}"
+    ]
+  },
+  "recordings": [
+    {
+      "about": "slow return",
+      "frames": 68,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": -30},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": -30},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": -30},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 1.1, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "fast flick",
+      "frames": 37,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": -30},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": -30},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": -30},
+        {"at": 0.08, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 0.58, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "turn past the threshold",
+      "frames": 68,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 1.1, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "catch the glide",
+      "frames": 110,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 0.68, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.7, "kind": "swipe", "phase": "changed", "by": 35},
+        {"at": 0.72, "kind": "swipe", "phase": "changed", "by": 35},
+        {"at": 0.74, "kind": "swipe", "phase": "changed", "by": 35},
+        {"at": 1.3, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 1.8, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "sideways wheel",
+      "frames": 38,
+      "events": [
+        {"at": 0.05, "kind": "wheel", "dx": -120},
+        {"at": 0.1, "kind": "wheel", "dx": 48},
+        {"at": 0.6, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "tab during a turn",
+      "frames": 74,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 0.68, "kind": "click", "phase": "began", "x": 330, "y": 24},
+        {"at": 0.7, "kind": "click", "phase": "ended", "x": 330, "y": 24},
+        {"at": 1.2, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "page selects a tab",
+      "frames": 80,
+      "events": [
+        {"at": 0.05, "kind": "select", "index": 1},
+        {"at": 0.55, "kind": "frame"},
+        {"at": 0.6, "kind": "click", "phase": "began", "x": 200, "y": 24},
+        {"at": 0.62, "kind": "click", "phase": "ended", "x": 200, "y": 24},
+        {"at": 0.8, "kind": "click", "phase": "began", "x": 70, "y": 24},
+        {"at": 0.82, "kind": "click", "phase": "ended", "x": 70, "y": 24},
+        {"at": 1.3, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "right to left",
+      "rightToLeft": true,
+      "frames": 107,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": 60},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": 60},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": 60},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 1.1, "kind": "frame"},
+        {"at": 1.2, "kind": "click", "phase": "began", "x": 70, "y": 24},
+        {"at": 1.22, "kind": "click", "phase": "ended", "x": 70, "y": 24},
+        {"at": 1.75, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "first and last pages",
+      "frames": 146,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": 60},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": 60},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": 60},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 0.7, "kind": "select", "index": 2},
+        {"at": 1.2, "kind": "frame"},
+        {"at": 1.3, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 1.32, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 1.34, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 1.36, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 1.9, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 2.4, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "list in the first page",
+      "frames": 89,
+      "events": [
+        {"at": 0.05, "kind": "wheel", "by": 80},
+        {"at": 0.3, "kind": "frame"},
+        {"at": 0.35, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.37, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.39, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.41, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.95, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 1.45, "kind": "frame"}
+      ]
+    },
+    {
+      "about": "disabled pager",
+      "locked": true,
+      "frames": 68,
+      "events": [
+        {"at": 0, "kind": "swipe", "phase": "began", "by": 0},
+        {"at": 0.02, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.04, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.06, "kind": "swipe", "phase": "changed", "by": -60},
+        {"at": 0.6, "kind": "swipe", "phase": "ended", "by": 0},
+        {"at": 1.1, "kind": "frame"}
+      ]
+    }
+  ]
+}
