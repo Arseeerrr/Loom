@@ -50,7 +50,10 @@ state receipts = 0
 on received() {{ receipts += 1 }}
 VStack(spacing: {spacing}) {{
     HStack {{
-        Button("Next") {{ count += 1; api.note("next", count) }}.id("next")
+        Button("Next") {{
+            count += 1; api.note("next", count)
+            after(0.05) {{ api.note("timer", count) }}
+        }}.id("next").disabled(!expanded)
         Toggle(isOn: $expanded).id("toggle")
     }}
     Segments(titles: ["A", "B", "C"], binding: $tab).onTap {{ api.note("tab", tab) }}.id("tabs")

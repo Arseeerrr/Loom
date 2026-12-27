@@ -6,6 +6,8 @@ import tempfile
 
 from replay import compare, host_environment, prepare
 
+STEPS = 24
+
 
 def check_missing_call(recorder, session, folder, page, env):
     source = page.read_text(encoding="utf-8")
@@ -25,14 +27,14 @@ def check(generator, recorder, session, seed):
         source = folder / "source"
         page = source / "page.loom"
         bundle = folder / "bundle"
-        subprocess.run([generator, "--fixture", source, "--seed", str(seed), "--steps", "24"], check=True)
+        subprocess.run([generator, "--fixture", source, "--seed", str(seed), "--steps", str(STEPS)], check=True)
         subprocess.run([recorder, "prepare", page, bundle], check=True)
         scenario = json.loads(page.with_suffix(".mock.json").read_text(encoding="utf-8"))
         plan = bundle / "script.json"
         data = json.loads(plan.read_text())
         script, = data["scripts"]
         script["steps"] = [s for s in script["steps"] if s["op"] == "mock"]
-        if [s["index"] for s in script["steps"]] != list(range(len(scenario["actions"]))):
+        if len(scenario["actions"]) != STEPS or [s["index"] for s in script["steps"]] != list(range(STEPS)):
             raise ValueError(f"seed {seed}: incomplete script")
         steps = len(script["steps"]) + 1
         plan.write_text(json.dumps(data))
@@ -41,7 +43,9 @@ def check(generator, recorder, session, seed):
         prepare(recorder, result, folder, folder / "telegram/profile")
         env = host_environment(recorder, bundle, folder)
         compare(session, folder, result, env)
-        if not steps == result["steps"] == result["state"] == result["frame"]:
+        if result["steps"] != steps:
+            raise ValueError(f"seed {seed}: expected {steps} checkpoints, got {result['steps']}")
+        if result["state"] != steps or result["frame"] != steps:
             print(json.dumps(dict(seed=seed, page=page.read_text(encoding="utf-8"), scenario=scenario,
                                   step=result["step"], channel=result["channel"], issue=result["issue"]),
                              ensure_ascii=False), flush=True)
@@ -52,6 +56,8 @@ def check(generator, recorder, session, seed):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit("usage: check_random_pages.py loom-runtime-random loom-runtime-record proof-session [seed]")
     generator, recorder, session = (Path(arg).resolve() for arg in sys.argv[1:4])
     seeds = [int(sys.argv[4])] if len(sys.argv) > 4 else range(1, 501)
     same = sum(check(generator, recorder, session, seed) for seed in seeds)
