@@ -102,7 +102,25 @@ impl Painter<'_> {
                             Edges::frame(layer.clip).device(self.scale, !self.rounded_clip),
                         );
                         let ops = self.runtime.display.ops(i as usize);
+                        if self.runtime.has_hosted_content(layer.instance) {
+                            return Err(Unsupported("hosted content"));
+                        }
                         if ops.is_empty() {
+                            use crate::Kind;
+                            let kind = self
+                                .runtime
+                                .resources
+                                .layout()
+                                .and_then(|layout| {
+                                    layout.layout.tree.nodes.get(layer.element as usize)
+                                })
+                                .map(|node| node.kind);
+                            if matches!(
+                                kind,
+                                Some(Kind::ZStack | Kind::HStack | Kind::VStack | Kind::Group)
+                            ) {
+                                continue;
+                            }
                             return Err(Unsupported("hosted content"));
                         }
                         for &op in ops {
