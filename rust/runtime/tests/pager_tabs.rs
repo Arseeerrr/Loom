@@ -41,21 +41,14 @@ fn number(event: &Val, key: &str) -> f64 {
     event.field(key).and_then(Val::as_f64).unwrap()
 }
 
-fn describe(event: &Val) -> String {
-    let fields = event.as_record().unwrap().iter().map(|(key, value)| {
-        let word = match value {
-            Val::Text(text) => text.clone(),
-            _ => value.as_f64().unwrap().to_string(),
-        };
-        format!("{key}={word}")
-    });
-    fields.collect::<Vec<_>>().join(" ")
+fn kind(event: &Val) -> &str {
+    event.field("kind").unwrap().as_str().unwrap()
 }
 
 fn send(page: &mut Page<'_>, mut surface: Surface, event: &Val) {
     surface.now = number(event, "at");
     let phase = event.field("phase").and_then(Val::as_str);
-    let kind = event.field("kind").unwrap().as_str().unwrap();
+    let kind = kind(event);
     let input = match kind {
         "select" => {
             let args = [Input::Int(event.field("index").unwrap().as_int().unwrap())];
@@ -218,11 +211,20 @@ fn recorded_pager_and_tab_events() {
     let columns = reference.next().unwrap();
     println!("{columns}");
     let mut unexpected = Vec::new();
-    for case in inputs.field("recordings").unwrap().as_list().unwrap() {
+    let events = inputs.field("events").unwrap().as_list().unwrap();
+    let mut lines = source
+        .lines()
+        .map(|line| line.trim().trim_end_matches(','))
+        .filter(|line| line.starts_with("{\"at\""));
+    assert!(events.is_sorted_by(|a, b| number(a, "at") < number(b, "at")));
+    for sequence in events.chunk_by(|_, next| kind(next) != "open") {
+        let case = &sequence[0];
+        assert_eq!(kind(case), "open");
         let name = case.field("about").unwrap().as_str().unwrap();
         assert_eq!(reference.next(), Some(name));
         let flag = |key| case.field(key).is_some_and(|v| v.as_bool().unwrap());
         let surface = Surface {
+            now: number(case, "at"),
             viewport: Size {
                 width: number(viewport, "width"),
                 height: number(viewport, "height"),
@@ -234,10 +236,9 @@ fn recorded_pager_and_tab_events() {
         let mut page =
             Page::open_bytes(&bytes, Trust::App, &state, &[], surface, &mut Host).unwrap();
         let mut heard = 0;
-        let events = case.field("events").unwrap().as_list().unwrap();
-        let steps = std::iter::once(None).chain(events.iter().map(Some));
-        for (step, event) in steps.enumerate() {
-            if let Some(event) = event {
+        for (step, event) in sequence.iter().enumerate() {
+            let action = lines.next().expect("one event per line");
+            if step > 0 {
                 send(&mut page, surface, event);
             }
             let actual = reading(&page, &mut heard);
@@ -247,7 +248,6 @@ fn recorded_pager_and_tab_events() {
                 None if actual == swift => continue,
                 None => ("new difference", swift),
             };
-            let action = event.map_or_else(|| "open".to_owned(), describe);
             let report =
                 format!("{name}, step {step}, {action} ({note})\nSwift {swift}\nRust  {actual}");
             if actual != expected || actual == swift {
@@ -257,6 +257,6 @@ fn recorded_pager_and_tab_events() {
             }
         }
     }
-    assert!(reference.next().is_none());
+    assert!(lines.next().is_none() && reference.next().is_none());
     assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
 }
