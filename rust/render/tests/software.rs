@@ -4,9 +4,9 @@ use loom_compiler::{Options, libraries::Libraries};
 use loom_render::{
     Frame,
     list::{BoxShape, Command, DisplayList, Error, Layer, Quad, Surface, TextLine},
-    runtime::{Display, Grid, PageLayout, Size},
+    runtime::{Display, Grid, PageLayout, RuntimeFrame, Size},
     scene_drawing::SceneDrawing,
-    software::{PaintError, paint},
+    software::{GlyphMask, GlyphSource, PaintError, paint, paint_with_text},
 };
 use loom_runtime::{
     binary::DecodeProfile,
@@ -242,6 +242,64 @@ fn invalid_lists_and_missing_text_are_not_blank_pictures() {
         paint(surface(f32::NAN), list, &content).err(),
         Some(PaintError::Invalid(Error::Surface))
     );
+}
+
+struct Letters;
+
+impl GlyphSource for Letters {
+    fn masks(
+        &self,
+        line: TextLine,
+        scale: f32,
+        draw: &mut dyn FnMut(GlyphMask<'_>) -> Result<(), PaintError>,
+    ) -> Result<(), PaintError> {
+        assert_eq!((line.block, line.line), (27, 3));
+        assert_eq!(scale, 2.);
+        draw(GlyphMask {
+            origin: [
+                (line.x * scale) as i32 - 1,
+                (line.baseline * scale) as i32 - 1,
+            ],
+            width: 3,
+            coverage: &[255, 0, 128, 128, 255, 0],
+            rgba: [1., 0., 0., line.opacity],
+        })
+    }
+}
+
+fn letter() -> TextLine {
+    TextLine {
+        block: 27,
+        line: 3,
+        x: 0.,
+        baseline: 1.,
+        scale: 1.,
+        opacity: 0.5,
+        tint: None,
+    }
+}
+
+#[test]
+fn shaped_line_clips_at_the_left_edge_and_keeps_coverage() {
+    let list = DisplayList {
+        commands: &[Command::Text(0)],
+        text: &[letter()],
+        ..Default::default()
+    };
+    let frame = RuntimeFrame {
+        display: &Display::default(),
+        resources: &(),
+    };
+    let image = paint_with_text(surface(2.), list, frame, &Letters).unwrap();
+    let pixels = image.bgra().as_chunks::<4>().0;
+    for (i, &pixel) in pixels.iter().enumerate() {
+        let alpha = match i {
+            17 => 64,
+            32 => 128,
+            _ => 0,
+        };
+        assert_eq!(pixel, [0, 0, alpha, alpha], "{i}");
+    }
 }
 
 #[test]
