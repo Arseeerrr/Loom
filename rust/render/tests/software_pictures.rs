@@ -394,6 +394,19 @@ fn a_tinted_picture_replaces_the_bitmap_colour() {
 }
 
 #[test]
+fn a_quarter_turn_rotates_the_tile_about_its_own_center() {
+    let page = r#"ZStack { Image("probe").frame(width: 4, height: 2).rotation(90) }.frame(width: 8, height: 6)"#;
+    let image = sample(page, 1., 8., 6.).unwrap();
+    let tile = TILE.as_chunks::<4>().0;
+    let mut expected = [[0; 4]; 8 * 6];
+    for row in 0..4 {
+        expected[(row + 1) * 8 + 3] = tile[row + 4];
+        expected[(row + 1) * 8 + 4] = tile[row];
+    }
+    assert_eq!(image.bgra(), expected.as_flattened());
+}
+
+#[test]
 fn a_picture_inside_a_transformed_group_is_refused() {
     let group =
         r#"ZStack { Image("probe").frame(width: 4, height: 2) }.frame(width: 8, height: 6)"#;
