@@ -60,7 +60,9 @@ fn styled_lines<'a>(
             runs.clear();
             runs.extend(parts.iter().map(|part| Span {
                 bytes: part.bytes,
+                kern: part.kern,
                 face: Face {
+                    flags: part.flags,
                     size: part.size.map_or(face.size, |n| n as f32),
                     weight: part.weight.as_deref().and_then(super::desktop_text::weight).unwrap_or(face.weight),
                     color: super::packed(theme.color(part.ink, "text"), 1.),

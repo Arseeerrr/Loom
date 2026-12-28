@@ -38,6 +38,8 @@ pub struct BadgeSpan {
     pub weight: Option<String>,
     pub size: Option<f64>,
     pub ink: Ink,
+    pub flags: u32,
+    pub kern: f32,
 }
 
 #[derive(Debug, PartialEq)]
@@ -463,12 +465,18 @@ fn read_badge(values: Values<'_>, value: Value, theme: &mut Theme) -> Result<Opt
                 badge.text.push_str(&piece);
                 let fields = Fields { values, record: entry };
                 let find = |name| fields.find(name).map(|v| v.unwrap_or(Value::Null));
+                let flag = |name, bit| -> Result<u32> {
+                    Ok(if values.truth(find(name)?)? { bit } else { 0 })
+                };
                 let weight = find("weight")?;
                 badge.spans.push(BadgeSpan {
                     bytes: TableRange { start: start as u32, count: piece.len() as u32 },
                     weight: (weight != Value::Null).then(|| values.text(weight)).transpose()?,
                     size: values.double(find("size")?).filter(|n| n.is_finite()).map(|n| n.clamp(1., 200.)),
                     ink: fields.ink(find("color")?, theme)?,
+                    flags: flag("italic", 1)? | flag("underline", 2)? | flag("strike", 4)?,
+                    kern: values.double(find("kern")?).filter(|n| n.is_finite())
+                        .unwrap_or_default().clamp(-100., 100.) as f32,
                 });
             }
         }

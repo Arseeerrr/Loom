@@ -1441,7 +1441,7 @@ fn pie_chart_hover_click_badge_and_particles_match_swift() {
         .unwrap()
     };
     let source = r##"
-state items = [["id": "a", "count": 50, "color": "#FF3B30", "badge": "Photos", "particle": "star"], ["id": "b", "count": 30, "color": "#34C759", "badge": [["text": "30%", "weight": "medium"], "  ", ["text": "50 МБ", "weight": "bold", "size": 14, "color": "#34C759"]]], ["id": "c", "count": 20, "color": "#007AFF"]]
+state items = [["id": "a", "count": 50, "color": "#FF3B30", "badge": "Photos", "particle": "star"], ["id": "b", "count": 30, "color": "#34C759", "badge": [["text": "30%", "weight": "medium"], "  ", ["text": "50 МБ", "weight": "bold", "size": 14, "color": "#34C759", "italic": true, "underline": true, "strike": true, "kern": 1.5]]], ["id": "c", "count": 20, "color": "#007AFF"]]
 state picked = ""
 ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).color(.text).tint(.white).frame(width: 300, height: 200).id("c").onChange { picked = newValue } }
 "##;
@@ -1564,6 +1564,8 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
                 ("  ", 13., None, ink),
                 ("50 МБ", 14., Some("bold"), 0x34c759ff),
             ]);
+            assert_eq!((spans[0].flags, spans[0].kern), (0, 0.));
+            assert_eq!((spans[2].flags, spans[2].kern), (7, 1.5));
             Ok(label(72.25))
         }).unwrap();
         assert_eq!(fills.list().quads[0].shape.frame.width, 89.);
