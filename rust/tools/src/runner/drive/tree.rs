@@ -8,6 +8,7 @@ use crate::{
     Record,
     arguments::{Arguments, OPTIONS},
     protocol::{Fields, object, printed},
+    runner::Fonts,
 };
 use loom_compiler::{NodeKind, PropKey};
 use loom_runtime::{
@@ -16,7 +17,7 @@ use loom_runtime::{
 };
 
 const LIMIT: usize = 5000;
-const TOKENS: i64 = 8000;
+pub const TOKENS: i64 = 8000;
 
 #[derive(Clone, Copy, Default)]
 pub struct Query<'a> {
@@ -303,7 +304,25 @@ fn outline(rows: &[Value]) -> String {
     rows.iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
-pub fn command(args: &[String]) -> Result<String, String> {
+/// The rows of `loomc tree` for a tool call: the same list the command prints, not rendered to text.
+pub fn tool(
+    file: &std::path::Path,
+    env: &super::Environment,
+    query: Query<'_>,
+    width: Option<f64>,
+) -> Result<Value, String> {
+    let rows = super::chosen_at(file, env, width, "default", |screen| {
+        inspected_rows(screen, &query)
+    })?;
+    if let Some(element) = query.element
+        && rows.is_empty()
+    {
+        return Err(format!("No element {element} within the budget"));
+    }
+    Ok(Value::list(rows.into_iter().map(|row| row.fields).collect()))
+}
+
+pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     let mut options = OPTIONS.to_vec();
     options.extend([
         "--element",
@@ -313,7 +332,7 @@ pub fn command(args: &[String]) -> Result<String, String> {
         "--scenario",
     ]);
     let parsed = Arguments::parse("tree", args, &options, &[])?;
-    let configured = parsed.runtime_environment()?;
+    let configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("tree", 1..=1)?;
     let file = crate::files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;

@@ -1,5 +1,7 @@
 use super::{chosen, everything};
-use crate::{Value, arguments::Arguments, elements::query::find, files, protocol::printed};
+use crate::{
+    Value, arguments::Arguments, elements::query::find, files, protocol::printed, runner::Fonts,
+};
 
 const OPTIONS: [&str; 7] = [
     "--repo",
@@ -12,9 +14,22 @@ const OPTIONS: [&str; 7] = [
 ];
 const TOKENS: i64 = 2000;
 
-pub fn command(args: &[String]) -> Result<String, String> {
+/// The answer of `loomc query` for a tool call, as a record.
+pub fn tool(
+    file: &std::path::Path,
+    env: &super::Environment,
+    selector: &str,
+    tokens: Option<i64>,
+    width: Option<f64>,
+) -> Result<crate::Record, String> {
+    let rows = super::chosen_at(file, env, width, "default", |screen| everything(screen, true))?;
+    let rows = rows.into_iter().map(|row| row.fields).collect::<Vec<_>>();
+    find(&rows, selector, tokens.unwrap_or(TOKENS))
+}
+
+pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     let parsed = Arguments::parse("query", args, &OPTIONS, &[])?;
-    let configured = parsed.runtime_environment()?;
+    let configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("query", 2..=2)?;
     let file = files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
