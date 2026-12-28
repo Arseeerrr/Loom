@@ -1224,7 +1224,9 @@ impl Controls {
                     }) && !self.yields(scene, hit.instance, point, false)
                         && let Some(action) = scene.targets[hit.instance as usize].on_press
                     {
-                        let local = self.walk.press_point(scene, hit.instance, point, Some(hit.point));
+                        let local =
+                            self.walk
+                                .press_point(scene, hit.instance, point, Some(hit.point));
                         self.press_handler = Some((hit.instance, point));
                         self.changes.push(Change::PressHandler {
                             instance: hit.instance,
@@ -2004,7 +2006,9 @@ impl Controls {
             .get(instance as usize)
             .and_then(|t| t.on_press)
         {
-            let local = self.walk.press_point(scene, instance, point.unwrap_or(start), None);
+            let local = self
+                .walk
+                .press_point(scene, instance, point.unwrap_or(start), None);
             self.changes.push(Change::PressHandler {
                 instance,
                 action,
