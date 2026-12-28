@@ -167,14 +167,22 @@ def control(swift, native, root):
 
 def report(rows):
     stopped = defaultdict(set)
+    missing = defaultdict(set)
+    reasons = {}
     counts = Counter()
     worst = []
     total = changed = maximum = drawn = 0
     for page, results in rows.items():
         for column, result in zip(COLUMNS, results, strict=True):
             if isinstance(result, str):
-                counts[result] += 1
-                stopped[result].add(page)
+                reason = result
+                if result.startswith("resources: picture ") and result.endswith(": Resource"):
+                    name = result.removeprefix("resources: picture ").removesuffix(": Resource")
+                    missing[page].add(name)
+                    reason = "resources: missing picture"
+                reasons[result] = reason
+                counts[reason] += 1
+                stopped[reason].add(page)
                 continue
             drawn += 1
             total += result.width * result.height
@@ -190,13 +198,17 @@ def report(rows):
           f"{coverage.count(0)} never drawn, {sum(0 < n < len(COLUMNS) for n in coverage)} partial.")
     print(f"{drawn}/{len(rows) * len(COLUMNS)} frames drawn, {len(worst)} different, "
           f"{changed}/{total} pixels changed, largest channel difference {maximum}.\n")
-    reasons = sorted(counts, key=lambda why: (-len(stopped[why]), -counts[why], why))
-    labels = {why: f"R{i}" for i, why in enumerate(reasons, 1)}
-    if reasons:
+    ordered = sorted(counts, key=lambda why: (-len(stopped[why]), -counts[why], why))
+    labels = {why: f"R{i}" for i, why in enumerate(ordered, 1)}
+    if ordered:
         print("| ID | First stop | Pages | Frames |\n|---|---|---:|---:|")
-        for reason in reasons:
+        for reason in ordered:
             text = reason.replace("|", r"\|")
             print(f"| {labels[reason]} | {text} | {len(stopped[reason])} | {counts[reason]} |")
+    if missing:
+        print("\nMissing pictures by page\n")
+        for page, names in sorted(missing.items()):
+            print(f"- {page} — {', '.join(sorted(names))}")
     if worst:
         print("\n| Page | Look | Changed | Max | Peak (x,y) | Swift RGBA | Rust RGBA |")
         print("|---|---|---:|---:|---|---|---|")
@@ -207,7 +219,7 @@ def report(rows):
     print("| Page | " + " | ".join(COLUMNS) + " |")
     print("|---|" + "---:|" * len(COLUMNS))
     for page in [*different, *sorted(rows.keys() - set(different))]:
-        fields = [labels[r] if isinstance(r, str) else f"{r.changed}/{r.peak}" for r in rows[page]]
+        fields = [labels[reasons[r]] if isinstance(r, str) else f"{r.changed}/{r.peak}" for r in rows[page]]
         print(f"| {page} | " + " | ".join(fields) + " |")
 
 

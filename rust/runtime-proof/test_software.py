@@ -87,6 +87,19 @@ class SoftwareScreens(unittest.TestCase):
         self.assertIn("| zzz | 2/255 | R1 |", report)
         self.assertLess(report.index("| zzz | 2/255"), report.index("| aaa |"))
 
+    def test_counts_missing_pictures_together_and_keeps_each_name(self):
+        rows = {"first": ["resources: picture photo:7: Resource"] * 6,
+                "second": ["resources: picture icon.quote: Resource"] * 6,
+                "third": ["paint: color emoji"] * 6}
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            check.report(rows)
+        report = output.getvalue()
+        self.assertIn("| R1 | resources: missing picture | 2 | 12 |", report)
+        self.assertIn("| first | R1", report)
+        self.assertIn("| second | R1", report)
+        self.assertIn("first — photo:7", report)
+        self.assertIn("second — icon.quote", report)
+
 
 if __name__ == "__main__":
     unittest.main()
