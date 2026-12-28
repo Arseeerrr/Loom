@@ -400,6 +400,27 @@ fn a_faded_picture_with_fractional_edges_stays_refused() {
     }
 }
 
+#[test]
+fn an_unsnapped_sliver_is_drawn_locally_before_it_moves() {
+    let page = r#"ZStack {
+        Image("probe").frame(width: 0.25, height: 1).contentMode("stretch").pixelSnap(false)
+    }.frame(width: 8, height: 6)"#;
+    let mut one = [[0; 4]; 8 * 6];
+    for y in [2, 3] {
+        one[y * 8 + 3] = [2; 4];
+        one[y * 8 + 4] = [14; 4];
+    }
+    assert_eq!(sample(page, 1., 8., 6.).unwrap().bgra(), one.as_flattened());
+
+    let mut two = [[0; 4]; 16 * 12];
+    for (y, levels) in [(4, [3, 7, 5, 1]), (5, [9, 21, 15, 3])] {
+        for row in [y, 11 - y] {
+            two[row * 16 + 7..row * 16 + 11].copy_from_slice(&levels.map(|v| [v; 4]));
+        }
+    }
+    assert_eq!(sample(page, 2., 8., 6.).unwrap().bgra(), two.as_flattened());
+}
+
 fn desktop_difference(actual: &[u8], reference: &mut &[u8]) -> String {
     let (page, rest) = reference.split_at(actual.len());
     *reference = rest;
