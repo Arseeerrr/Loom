@@ -538,9 +538,23 @@ impl HitWalk {
         instance: u32,
         p: Point,
     ) -> Option<Point> {
-        let local = self.point_inside(tree, root, instance, p)?;
-        let hides = |id: &u32| tree.nodes.get(*id as usize).is_some_and(|node| node.hidden);
-        (!self.ancestors.iter().any(hides)).then_some(local)
+        self.convert_point(tree, root, instance, p, true, |_| false)
+    }
+
+    pub(super) fn press_point(
+        &mut self,
+        scene: &super::batch::Scene<'_>,
+        instance: u32,
+        p: Point,
+        hit: Option<Point>,
+    ) -> Option<Point> {
+        let flips = |id: u32| scene.targets[id as usize].control.mirrored;
+        if let Some(local) = hit
+            && (scene.tree.poses.is_empty() || !scene.above(instance).any(flips))
+        {
+            return Some(local);
+        }
+        self.convert_point(&scene.tree, scene.root, instance, p, true, flips)
     }
 
     pub fn point_inside(
@@ -548,12 +562,27 @@ impl HitWalk {
         tree: &HitTree<'_>,
         root: u32,
         instance: u32,
+        p: Point,
+    ) -> Option<Point> {
+        self.convert_point(tree, root, instance, p, false, |_| false)
+    }
+
+    fn convert_point(
+        &mut self,
+        tree: &HitTree<'_>,
+        root: u32,
+        instance: u32,
         mut p: Point,
+        visible_only: bool,
+        flips: impl Fn(u32) -> bool,
     ) -> Option<Point> {
         self.ancestors.clear();
         let mut id = instance;
         loop {
             let node = tree.nodes.get(id as usize)?;
+            if visible_only && node.hidden {
+                return None;
+            }
             self.ancestors.push(id);
             if id == root {
                 break;
@@ -574,10 +603,15 @@ impl HitWalk {
                     p.y -= shift;
                 }
             }
-            if let Some(i) = node.pose
+            if let Some(slot) = node.pose
                 && (node.plugin_pose || !node.transparent)
             {
-                p = tree.poses.get(i as usize)?.unpose(p, node.plugin_pose)?;
+                let mut pose = *tree.poses.get(slot as usize)?;
+                if flips(i) {
+                    pose.xx = -pose.xx;
+                    pose.yx = -pose.yx;
+                }
+                p = pose.unpose(p, node.plugin_pose)?;
             }
             if !node.transparent {
                 let f = node.frame;
