@@ -512,6 +512,27 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
     assert_eq!(pixels[98], [64, 0, 128, 192]);
     assert_eq!(pixels[102], [128, 0, 0, 128]);
     assert_eq!(pixels[108], [0; 4]);
+    let slice = |offset: f64| {
+        let striped = QuoteBox {
+            frame: Frame {
+                y: -offset,
+                height: offset + 18.,
+                ..frame()
+            },
+            bar: QuoteBar::new(
+                [1., 0., 0., 1.],
+                Some([0., 1., 0., 1.]),
+                Some([0., 0., 1., 1.]),
+            ),
+            ..quote
+        };
+        draw(&Cached(TextLayer {
+            quotes: &[striped, striped],
+            ..entry
+        }))
+        .unwrap()
+    };
+    assert_eq!(slice(999_900.).bgra(), slice(18.).bgra());
     assert_eq!(
         draw(&Cached(TextLayer {
             spoilers: &spoilers,

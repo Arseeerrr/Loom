@@ -372,7 +372,8 @@ impl Painter<'_> {
                 text_box(frame, [3.; 4], packed(quote.bar.color, opacity)),
                 edge,
             )?;
-            quote.bar.stripes(bar, |ink, points| {
+            let visible = (clip.top / self.scale - bar.y)..(clip.bottom / self.scale - bar.y);
+            quote.bar.stripes_in(bar, 3., visible, |ink, points| {
                 remaining = remaining.checked_sub(1).ok_or(Error::Limit)?;
                 if let Some((&start, rest)) = points.split_first() {
                     path.clear();
