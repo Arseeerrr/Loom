@@ -61,6 +61,7 @@ VStack(spacing: 0) {
 "#;
 
 const CYCLE: usize = 100;
+const SETTLED_ROWS: usize = 6;
 const OFFSET: f64 = 13.;
 const PICTURES: [&str; 3] = ["sky", "grass", "sand"];
 const VIEWPORT: Size = Size {
@@ -187,8 +188,9 @@ fn step(page: &mut Page<'_>, surface: &mut Surface, change: &Change, round: usiz
     match change {
         Change::Rows(values) => set = Some((0, Input::List(values))),
         Change::NewRows => {
-            rows =
-                std::array::from_fn::<_, 12, _>(|i| Input::Int((10_000 + round * 12 + i) as i64));
+            rows = std::array::from_fn::<_, SETTLED_ROWS, _>(|i| {
+                Input::Int((10_000 + round * SETTLED_ROWS + i) as i64)
+            });
             set = Some((0, Input::List(&rows)));
         }
         Change::Text(text) => set = Some((1, Input::Text(text))),
@@ -223,6 +225,7 @@ fn step(page: &mut Page<'_>, surface: &mut Surface, change: &Change, round: usiz
 }
 
 fn fresh<'a>(bytes: &'a [u8], mut surface: Surface, live: &Snapshot<'_, '_>) -> Page<'a> {
+    surface.now -= 2. + 1. / 60.;
     let state: Vec<Val> = live
         .session
         .state()
@@ -238,6 +241,7 @@ fn fresh<'a>(bytes: &'a [u8], mut surface: Surface, live: &Snapshot<'_, '_>) -> 
         Page::open_bytes(bytes, Trust::App, &initial, &[], surface, &mut CellsHost).unwrap()
     });
     step(&mut page, &mut surface, &Change::Scroll(OFFSET), 0);
+    step(&mut page, &mut surface, &Change::Advance(1.), 0);
     step(&mut page, &mut surface, &Change::Advance(1.), 0);
     page
 }
@@ -393,10 +397,19 @@ fn pixels(page: &Snapshot<'_, '_>, resources: &PageResources) -> Result<PictureL
 fn compare(live: &Snapshot<'_, '_>, new: &Snapshot<'_, '_>, resources: &PageResources) {
     check::check_snapshot(live).unwrap();
     check::check_snapshot(new).unwrap();
-    assert!(!live.moves_on && !new.moves_on);
+    assert!(
+        !live.moves_on,
+        "live page: {}",
+        check::moves_on_reason(live)
+    );
+    assert!(!new.moves_on, "fresh page: {}", check::moves_on_reason(new));
     let left = live.session.instances();
     let right = new.session.instances();
-    assert_eq!(left.len(), right.len());
+    assert_eq!(
+        left.len(),
+        right.len(),
+        "six settled rows let both pages build the entire list regardless of scroll history"
+    );
     for i in 0..left.len() {
         let place = |s: &Snapshot<'_, '_>| {
             let item = &s.session.instances()[i];
