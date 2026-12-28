@@ -497,26 +497,24 @@ fn counts(s: &Snapshot<'_, '_>, resources: &PageResources) -> Counts {
         .filter(|&i| s.layout.moves(i as u32))
         .count();
     let (sources, exits) = display.drawing().map_or((0, 0), |scene| {
-        space += bytes(&scene.commands) + bytes(&scene.exits.sources) + bytes(&scene.exits.samples);
+        space += bytes(&scene.commands)
+            + bytes(&scene.exits.sources)
+            + bytes(&scene.exits.samples)
+            + bytes(&scene.exits.out_of_sight)
+            + bytes(&scene.exits.skipped);
         motions += scene.swaps().len();
         (scene.exits.sources.len(), scene.exits.samples.len())
     });
-    let mut pictures = resources.departing_pictures.len() + resources.departing_before.len();
+    let departing = resources.departing_pictures.len() + resources.departing_before.len();
+    let pictures = resources.images.placed_pictures().flatten().count() + departing;
     let mut lines = 0;
     for (i, layer) in display.layers.iter().enumerate() {
-        for op in display.ops(i) {
-            match op {
-                Op::Text { .. } => lines += resources.text.lines(layer).unwrap().len(),
-                Op::Picture { .. } => {
-                    pictures += resources
-                        .images
-                        .drawing(layer, s.into())
-                        .unwrap()
-                        .pictures
-                        .len()
-                }
-                _ => {}
-            }
+        if display
+            .ops(i)
+            .iter()
+            .any(|op| matches!(op, Op::Text { .. }))
+        {
+            lines += resources.text.lines(layer).unwrap().len();
         }
     }
     [
