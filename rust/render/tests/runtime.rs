@@ -1441,7 +1441,7 @@ fn pie_chart_hover_click_badge_and_particles_match_swift() {
         .unwrap()
     };
     let source = r##"
-state items = [["id": "a", "count": 50, "color": "#FF3B30", "badge": "Photos", "particle": "star"], ["id": "b", "count": 30, "color": "#34C759"], ["id": "c", "count": 20, "color": "#007AFF"]]
+state items = [["id": "a", "count": 50, "color": "#FF3B30", "badge": "Photos", "particle": "star"], ["id": "b", "count": 30, "color": "#34C759", "badge": [["text": "30%", "weight": "medium"], "  ", ["text": "50 МБ", "weight": "bold", "size": 14, "color": "#34C759"]]], ["id": "c", "count": 20, "color": "#007AFF"]]
 state picked = ""
 ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).color(.text).tint(.white).frame(width: 300, height: 200).id("c").onChange { picked = newValue } }
 "##;
@@ -1476,6 +1476,7 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
         assert_eq!(labels.hovered, Some("a"));
         assert_eq!(labels.bubbles.len(), 1);
         assert_eq!(labels.bubbles[0].text, "Photos");
+        assert!(labels.bubbles[0].spans.is_empty());
         assert!((labels.bubbles[0].opacity - 1.).abs() < 1e-6);
         assert_eq!(scene.arts.len(), 1);
         assert_eq!(scene.arts[0].as_ref(), "star");
@@ -1525,6 +1526,57 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
         let scene = snapshot.display.drawing().unwrap();
         let labels = scene.commands.iter().find_map(|cmd| cmd.pie_labels(snapshot.layout, scene)).unwrap();
         assert!((labels.drifted - drifted_before).abs() < 1e-9);
+    }
+
+    let point = Point { x: 176., y: 40. };
+    let event = Input::Hover { point, leave_local: None, content_changed: false };
+    page.step_inputs(
+        &[],
+        &[TimedInput { time: 65.1, event }],
+        Surface { now: 65.1, ..base },
+        &mut Lines,
+        |_, _, _| Tap::default(),
+    ).unwrap();
+    page.step(&[], &[], Surface { now: 65.2, ..base }, &mut Lines).unwrap();
+    {
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let labels = || scene.commands.iter().find_map(|cmd| cmd.pie_labels(snapshot.layout, scene)).unwrap();
+        let pie = labels();
+        assert_eq!(pie.hovered, Some("b"));
+        let bubble = pie.bubbles[0];
+        assert!(bubble.opacity > 0. && bubble.opacity < 1.);
+        let frame = Frame { x: 0., y: 0., width: 300., height: 200. };
+        let theme = &snapshot.layout.theme;
+        let ink = packed(theme.token("text"), 1.);
+        let label = |width| Label { block: 1, width, height: 15., ascent: 12. };
+        let fills = StepFills::styled_pie(pie, frame, |text, size, _, rounded, spans| {
+            if rounded {
+                return Ok(label(14.));
+            }
+            let badge: Vec<_> = spans.iter().map(|span| {
+                let piece = std::str::from_utf8(span.bytes.slice(text.as_bytes()).unwrap()).unwrap();
+                let color = packed(theme.color(span.ink, "text"), 1.);
+                (piece, span.size.unwrap_or(size.into()), span.weight.as_deref(), color)
+            }).collect();
+            assert_eq!(badge, [
+                ("30%", 13., Some("medium"), ink),
+                ("  ", 13., None, ink),
+                ("50 МБ", 14., Some("bold"), 0x34c759ff),
+            ]);
+            Ok(label(72.25))
+        }).unwrap();
+        assert_eq!(fills.list().quads[0].shape.frame.width, 89.);
+        let line = fills.list().text.last().unwrap();
+        assert!(line.tint.is_none());
+        assert_eq!(line.opacity, bubble.opacity as f32);
+        let plain = StepFills::pie(labels(), frame, |text, _, _, rounded| {
+            if !rounded {
+                assert_eq!(text, "30%  50 МБ");
+            }
+            Ok(label(60.))
+        }).unwrap();
+        assert_eq!(plain.list().text.last().unwrap().tint, Some(ink));
     }
 
     let disabled_bytes = compile(r##"
