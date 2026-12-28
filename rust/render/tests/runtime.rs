@@ -6248,17 +6248,19 @@ fn a_press_uses_the_local_coordinates_of_each_flipped_view() {
     };
     let plain = "[[true, 40, 40], [false, 140, 80]]";
     let flipped = "[[true, 140, 40], [false, 40, 80]]";
-    for (parent, child, rtl) in [
-        (false, false, plain),
-        (true, false, flipped),
-        (false, true, flipped),
-        (true, true, plain),
+    let shifted = "[[true, 28, 40], [false, 128, 80]]";
+    for (parent, child, offset, expected) in [
+        (false, false, "", [plain, plain]),
+        (true, false, "", [plain, flipped]),
+        (false, true, "", [plain, flipped]),
+        (true, true, "", [plain, plain]),
+        (true, true, ".offset(x: 12, y: 0)", [shifted, shifted]),
     ] {
         let bytes = compiled(&format!(
             r#"
 state calls = []
 ZStack {{
-    Rect().frame(width: 180, height: 120).flipsForRightToLeft({child})
+    Rect().frame(width: 180, height: 120).flipsForRightToLeft({child}){offset}
         .onPress {{ calls.append([pressed, x, y]) }}
 }}.frame(width: 400, height: 300).flipsForRightToLeft({parent})
 "#
@@ -6290,7 +6292,7 @@ ZStack {{
             let session = page.snapshot().unwrap().session;
             session.values().text(session.state()[0]).unwrap()
         });
-        assert_eq!(calls, [plain, rtl], "parent={parent} child={child}");
+        assert_eq!(calls, expected, "parent={parent} child={child} {offset}");
     }
 }
 
