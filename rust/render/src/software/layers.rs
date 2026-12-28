@@ -1,16 +1,209 @@
 //! The layers of a group that move or mix what its children drew.
 
-use super::{Painter, PaintError, corners, integral};
+use super::{Painter, PaintError, corners, integral, packed};
 use crate::{
     Frame,
     geometry::{Affine, Edges},
-    list::{Command, Cutout, Error, MAX_GROUP_DEPTH},
+    list::{BoxShape, Command, Cutout, Error, MAX_GROUP_DEPTH, Quad},
     picture_layer::PictureLayer,
-    runtime::{DisplayLayer, Pose, RuntimeFrame, layer_pose},
+    runtime::{DisplayLayer, Op, Pose, RuntimeFrame, layer_pose, rectangle, transform},
+    turns::{even, turned_scale},
 };
 use loom_pixels::{Area, Blur, Image, blur, floats, bytes, polygon_coverage};
 
+fn op_bounds(ops: &[Op]) -> Edges {
+    ops.iter()
+        .map(|op| Edges::frame(op.frame()))
+        .reduce(|a, b| Edges {
+            left: a.left.min(b.left),
+            top: a.top.min(b.top),
+            right: a.right.max(b.right),
+            bottom: a.bottom.max(b.bottom),
+        })
+        .unwrap_or_default()
+}
+
 impl<'a> Painter<'a> {
+    pub(super) fn display_layer(
+        &self,
+        image: &mut PictureLayer,
+        index: usize,
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        let display = self.runtime.display;
+        let layer = &display.layers[index];
+        let ops = display.ops(index);
+        let clip = clip.intersect(Edges::frame(layer.clip).device(self.scale, !self.rounded_clip));
+        if ops.is_empty() && !self.runtime.has_hosted_content(layer.instance) {
+            return Ok(());
+        }
+        if let [Op::Picture { frame, radius }] = ops
+            && !self.runtime.has_hosted_content(layer.instance)
+        {
+            return self.placed_picture(image, layer, *frame, *radius, clip);
+        }
+        let pose = self
+            .runtime
+            .resources
+            .layout()
+            .map_or_else(Pose::default, |layout| layer_pose(layout, layer));
+        if pose != Pose::default() && ops.iter().any(|op| matches!(op, Op::Text { .. })) {
+            return Err(PaintError::Unsupported("turned text"));
+        }
+        let placed_by_scene = self.transformed && display.surface().is_none();
+        let place = if pose == Pose::default() || placed_by_scene {
+            None
+        } else {
+            let t = transform(layer.frame, pose)?;
+            if !even(t) || ops.iter().any(|op| matches!(op, Op::Vector { .. })) {
+                if t.inverse().is_none() {
+                    return Ok(());
+                }
+                if self.runtime.has_hosted_content(layer.instance) {
+                    return Err(PaintError::Unsupported("transformed hosted content"));
+                }
+                if ops.iter().any(|op| matches!(op, Op::Picture { .. })) {
+                    return Err(PaintError::Unsupported("transformed picture"));
+                }
+                return self.turned_layer(image, layer, ops, t, clip);
+            }
+            Some(t)
+        };
+        let group = layer.opacity < 1.
+            && (ops.len() > 1
+                || !ops.is_empty() && self.runtime.has_hosted_content(layer.instance));
+        if !group {
+            return self.layer_ops(image, layer, ops, clip, place);
+        }
+        let bounds = if ops
+            .iter()
+            .any(|op| matches!(op, Op::Text { .. } | Op::Picture { .. }))
+            || self.runtime.has_hosted_content(layer.instance)
+        {
+            clip
+        } else {
+            let frame = op_bounds(ops).points(1.);
+            let placed = place.map_or(frame, |t| t.bounds(frame));
+            clip.intersect(Edges::frame(placed).device(self.scale, true))
+        };
+        if !bounds.positive() || layer.opacity <= 0. {
+            return self.layer_ops(image, layer, ops, Edges::default(), place);
+        }
+        let mut group = PictureLayer::covering(bounds.points(1.))?;
+        let opaque = DisplayLayer {
+            opacity: 1.,
+            ..*layer
+        };
+        self.layer_ops(&mut group, &opaque, ops, clip, place)?;
+        image.composite(&group, layer.opacity as f32)?;
+        Ok(())
+    }
+
+    fn turned_layer(
+        &self,
+        image: &mut PictureLayer,
+        layer: &DisplayLayer,
+        ops: &[Op],
+        t: Affine,
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        let size = turned_scale(t);
+        let device = Affine {
+            a: t.a / size,
+            b: t.b / size,
+            c: t.c / size,
+            d: t.d / size,
+            tx: t.tx * self.scale,
+            ty: t.ty * self.scale,
+        };
+        if !device.is_finite() {
+            return Err(Error::Geometry.into());
+        }
+        let painter = Self {
+            scale: self.scale * size,
+            ..*self
+        };
+        let bounds = op_bounds(ops).device(painter.scale, true);
+        if !bounds.positive() || !clip.positive() || layer.opacity <= 0. {
+            return painter.layer_ops(image, layer, ops, Edges::default(), None);
+        }
+        let opaque = DisplayLayer {
+            opacity: 1.,
+            ..*layer
+        };
+        let mut source = PictureLayer::covering(bounds.points(1.))?;
+        painter.layer_ops(&mut source, &opaque, ops, bounds, None)?;
+        Self::turned_pixels(image, device, &source, clip, layer.opacity as f32)
+    }
+
+    fn layer_ops(
+        &self,
+        image: &mut PictureLayer,
+        layer: &DisplayLayer,
+        ops: &[Op],
+        clip: Edges,
+        transform: Option<Affine>,
+    ) -> Result<(), PaintError> {
+        for &op in ops {
+            let mut quad = match op {
+                Op::Picture { frame, radius } => {
+                    self.placed_picture(image, layer, frame, radius, clip)?;
+                    continue;
+                }
+                Op::Text {
+                    frame,
+                    color,
+                    align,
+                } => {
+                    self.text(image, layer, frame, color, align, clip)?;
+                    continue;
+                }
+                Op::Vector { .. } => {
+                    self.vector(image, layer, op, clip)?;
+                    continue;
+                }
+                Op::Corners { frame, color } => {
+                    let (radii, smooth) = self.runtime.resources.corners(layer)?;
+                    if !radii.iter().all(|r| r.is_finite() && *r >= 0.) {
+                        return Err(Error::Geometry.into());
+                    }
+                    Quad {
+                        shape: BoxShape {
+                            frame,
+                            radii,
+                            smooth,
+                        },
+                        color: packed(color, layer.opacity),
+                        ..Default::default()
+                    }
+                }
+                Op::Fill { .. } | Op::Stroke { .. } => {
+                    rectangle(op, layer.opacity).ok_or(Error::Geometry)?
+                }
+            };
+            if let Some(t) = transform {
+                let scale = t.magnitude();
+                quad.shape.frame = t.bounds(quad.shape.frame);
+                quad.shape.radii = quad.shape.radii.map(|r| (f64::from(r) * scale) as f32);
+                quad.border = (f64::from(quad.border) * scale) as f32;
+                if !quad.shape.valid() || !quad.border.is_finite() {
+                    return Err(Error::Geometry.into());
+                }
+            }
+            self.quad(image, quad, clip)?;
+        }
+        if let Some(page) = self.runtime.hosted(layer.instance) {
+            self.hosted(image, layer, page, clip)?;
+        } else if let Some(mut picture) = self.runtime.hosted_picture(layer.instance) {
+            if let Some(t) = transform {
+                picture = picture.transformed(t);
+            }
+            picture.opacity *= layer.opacity as f32;
+            self.picture(image, picture, clip)?;
+        }
+        Ok(())
+    }
+
     /// The page a layer hosts: its layers are drawn upright into a layer of
     /// the size of the host's frame, which is laid on the picture at the
     /// frame's corner with the opacity of the host and cut by the frame and
@@ -113,26 +306,36 @@ impl<'a> Painter<'a> {
         if !device.is_finite() {
             return Err(Error::Geometry.into());
         }
-        let (content, whole) = self.isolated_under(image, device, children)?;
-        let area = content.area().clone();
-        let (width, height) = (
-            (area.columns.end - area.columns.start) as usize,
-            (area.rows.end - area.rows.start) as usize,
-        );
-        let pixels = Image::new(content.bgra(), width, height, width * 4).ok_or(Error::Geometry)?;
-        let mut turned = image.empty();
+        let (content, _) = self.isolated_under(image, device, children)?;
+        Self::turned_pixels(image, device, &content, clip, 1.)
+    }
+
+    fn turned_pixels(
+        image: &mut PictureLayer,
+        device: Affine,
+        content: &PictureLayer,
+        clip: Edges,
+        opacity: f32,
+    ) -> Result<(), PaintError> {
+        let area = content.area();
         let frame = Frame {
-            x: whole.left,
-            y: whole.top,
-            width: whole.right - whole.left,
-            height: whole.bottom - whole.top,
+            x: area.columns.start as f64,
+            y: area.rows.start as f64,
+            width: (area.columns.end - area.columns.start) as f64,
+            height: (area.rows.end - area.rows.start) as f64,
         };
+        let part = clip.intersect(Edges::frame(device.bounds(frame)));
+        if !part.positive() {
+            return Ok(());
+        }
+        let mut turned = PictureLayer::covering(part.points(1.))?;
+        let pixels = content.image().ok_or(Error::Geometry)?;
         turned.draw_pixels(pixels, frame, device, false, None, None)?;
-        if clip.intersect(whole) != whole {
-            let coverage = polygon_coverage(&[corners(clip.intersect(whole))], false, turned.area());
+        if !integral(clip) {
+            let coverage = polygon_coverage(&[corners(clip)], false, turned.area());
             turned.ink().canvas_mut().keep(&coverage);
         }
-        image.composite(&turned, 1.)?;
+        image.composite(&turned, opacity)?;
         Ok(())
     }
 
