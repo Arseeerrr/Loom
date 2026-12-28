@@ -136,19 +136,24 @@ fn send(page: &mut Page<'_>, surface: &mut Surface, host: &mut Host, action: &st
             if let Some(field) = page.named_instance("field") {
                 let snapshot = page.snapshot().unwrap();
                 let identity = snapshot.session.instances()[field as usize].identity;
-                if action == "select" {
+                edit = if action == "select" {
                     inputs.push(Control::Focus(Some(field)));
                     let mut selected = TextEdit::new("Loom", 0, false);
                     selected.select(1, 3);
-                    edit = selected;
+                    Some(selected)
                 } else {
-                    edit = snapshot.layout.active_field(field).unwrap().edit.clone();
+                    snapshot
+                        .layout
+                        .active_field(field)
+                        .map(|active| active.edit.clone())
+                };
+                if let Some(edit) = &edit {
+                    inputs.push(Control::Field(FieldUpdate {
+                        identity,
+                        edit,
+                        key_window: !surface.inactive,
+                    }));
                 }
-                inputs.push(Control::Field(FieldUpdate {
-                    identity,
-                    edit: &edit,
-                    key_window: !surface.inactive,
-                }));
             }
         }
         "blur" => inputs.push(Control::Focus(None)),
@@ -354,7 +359,7 @@ fn reading(
         words(calls),
         words(frames),
         extra,
-        if asks { "frame" } else { "rest" }.into(),
+        if asks { "yes" } else { "no" }.into(),
         if matches!(name, "rest" | "theme" | "scale") {
             pixels(&view, surface)
         } else {
@@ -426,50 +431,56 @@ fn differences(
 
 const KNOWN: &[&str] = &[
     "scale step 4 600:double position: Swift x=8 Rust x=4",
-    "scale step 4 600:double next frame: Swift rest Rust frame",
+    "scale step 4 600:double next frame: Swift no Rust yes",
     "scale step 4 600:double pixels: Swift 8xwwwwwwwwwwwwwwwwrrrrrrrrwwwwwwww Rust 8xwwwwwwwwrrrrrrrrwwwwwwwwwwwwwwww",
     "scale step 5 850:frame position: Swift x=8 Rust x=6",
-    "scale step 5 850:frame next frame: Swift rest Rust frame",
+    "scale step 5 850:frame next frame: Swift no Rust yes",
     "scale step 5 850:frame pixels: Swift 8xwwwwwwwwwwwwwwwwrrrrrrrrwwwwwwww Rust 8xwwwwwwwwwwwwrrrrrrrrwwwwwwwwwwww",
     "scale step 6 850:single position: Swift x=8 Rust x=6",
-    "scale step 6 850:single next frame: Swift rest Rust frame",
+    "scale step 6 850:single next frame: Swift no Rust yes",
     "scale step 6 850:single pixels: Swift 4xwwwwwwwwrrrrwwww Rust 4xwwwwwwrrrrwwwwww",
-    "direction step 3 600:rtl next frame: Swift rest Rust frame",
-    "direction step 4 850:frame next frame: Swift rest Rust frame",
+    "direction step 3 600:rtl next frame: Swift no Rust yes",
+    "direction step 4 850:frame next frame: Swift no Rust yes",
     "direction step 5 850:ltr position: Swift x=8 Rust x=4",
-    "direction step 5 850:ltr next frame: Swift rest Rust frame",
+    "direction step 5 850:ltr next frame: Swift no Rust yes",
     "direction step 6 1200:frame position: Swift x=8 Rust x=5.4",
-    "direction step 6 1200:frame next frame: Swift rest Rust frame",
-    "glide step 0 0:open next frame: Swift frame Rust rest",
-    "glide step 5 200:double next frame: Swift frame Rust rest",
-    "glide step 6 250:tick next frame: Swift frame Rust rest",
-    "glide step 7 250:rtl next frame: Swift frame Rust rest",
-    "glide step 8 300:tick next frame: Swift frame Rust rest",
-    "glide step 9 300:reduce next frame: Swift frame Rust rest",
-    "bottom step 0 0:open next frame: Swift frame Rust rest",
-    "bottom step 1 50:bottom next frame: Swift frame Rust rest",
-    "bottom step 2 100:over next frame: Swift frame Rust rest",
-    "bottom step 5 160:double next frame: Swift frame Rust rest",
-    "bottom step 7 230:tick next frame: Swift frame Rust rest",
-    "bottom step 8 230:light next frame: Swift frame Rust rest",
-    "pull step 0 0:open next frame: Swift frame Rust rest",
-    "pull step 4 160:double next frame: Swift frame Rust rest",
-    "pull step 6 230:tick next frame: Swift frame Rust rest",
-    "pull step 7 230:light next frame: Swift frame Rust rest",
-    "held step 1 10:down next frame: Swift rest Rust frame",
-    "held step 2 40:dark next frame: Swift rest Rust frame",
-    "held step 3 60:double next frame: Swift rest Rust frame",
-    "held step 4 80:rtl next frame: Swift rest Rust frame",
-    "held step 6 120:up next frame: Swift rest Rust frame",
-    "held step 7 1000:frame next frame: Swift rest Rust frame",
-    "disabled step 2 10:down next frame: Swift rest Rust frame",
-    "disabled step 3 40:dark next frame: Swift rest Rust frame",
-    "disabled step 4 60:double next frame: Swift rest Rust frame",
-    "disabled step 5 80:rtl next frame: Swift rest Rust frame",
-    "disabled step 7 120:up next frame: Swift rest Rust frame",
-    "disabled step 8 1000:frame next frame: Swift rest Rust frame",
-    "open-menu step 5 100:down next frame: Swift rest Rust frame",
-    "open-menu step 6 120:up next frame: Swift rest Rust frame",
+    "direction step 6 1200:frame next frame: Swift no Rust yes",
+    "glide step 0 0:open next frame: Swift yes Rust no",
+    "glide step 2 150:tick next frame: Swift no Rust yes",
+    "glide step 3 150:dark next frame: Swift no Rust yes",
+    "glide step 4 200:tick next frame: Swift no Rust yes",
+    "glide step 10 350:tick next frame: Swift no Rust yes",
+    "glide step 11 2400:tick next frame: Swift no Rust yes",
+    "glide step 12 3400:frame next frame: Swift no Rust yes",
+    "bottom step 0 0:open next frame: Swift yes Rust no",
+    "bottom step 3 120:dark next frame: Swift no Rust yes",
+    "bottom step 4 140:rtl next frame: Swift no Rust yes",
+    "bottom step 6 180:release next frame: Swift no Rust yes",
+    "bottom step 9 280:tick next frame: Swift no Rust yes",
+    "bottom step 10 1400:tick next frame: Swift no Rust yes",
+    "bottom step 11 2400:frame next frame: Swift no Rust yes",
+    "pull step 0 0:open next frame: Swift yes Rust no",
+    "pull step 1 100:pull next frame: Swift no Rust yes",
+    "pull step 2 120:dark next frame: Swift no Rust yes",
+    "pull step 3 140:rtl next frame: Swift no Rust yes",
+    "pull step 5 180:release next frame: Swift no Rust yes",
+    "pull step 8 280:tick next frame: Swift no Rust yes",
+    "pull step 9 1400:tick next frame: Swift no Rust yes",
+    "pull step 10 2400:frame next frame: Swift no Rust yes",
+    "held step 1 10:down next frame: Swift no Rust yes",
+    "held step 2 40:dark next frame: Swift no Rust yes",
+    "held step 3 60:double next frame: Swift no Rust yes",
+    "held step 4 80:rtl next frame: Swift no Rust yes",
+    "held step 6 120:up next frame: Swift no Rust yes",
+    "held step 7 1000:frame next frame: Swift no Rust yes",
+    "disabled step 2 10:down next frame: Swift no Rust yes",
+    "disabled step 3 40:dark next frame: Swift no Rust yes",
+    "disabled step 4 60:double next frame: Swift no Rust yes",
+    "disabled step 5 80:rtl next frame: Swift no Rust yes",
+    "disabled step 7 120:up next frame: Swift no Rust yes",
+    "disabled step 8 1000:frame next frame: Swift no Rust yes",
+    "open-menu step 5 100:down next frame: Swift no Rust yes",
+    "open-menu step 6 120:up next frame: Swift no Rust yes",
     "selection step 4 70:rtl position: Swift - Rust selection=1..3 key=true",
     "selection step 5 90:inactive position: Swift - Rust selection=1..3 key=false",
     "selection step 6 110:light position: Swift - Rust selection=1..3 key=false",
@@ -497,6 +508,7 @@ fn replay_live_environment_changes() {
     let mut gaps = Vec::new();
     let mut steps = 0;
     let mut pairs = 0;
+    let mut unsettled = Vec::new();
     for block in input.trim().split("\n\n") {
         let (header, body) = block.split_once('\n').unwrap();
         let mut words = header.split_whitespace();
@@ -546,12 +558,44 @@ fn replay_live_environment_changes() {
                     "{faults:?}"
                 );
             }
+            let last = events.len() - 1;
+            assert_eq!(
+                expected[last][5], "no",
+                "Swift still requests frames in {name}"
+            );
+            assert_eq!(
+                expected[last - 1],
+                expected[last],
+                "Swift has not settled in {name}"
+            );
+            if actual[last][5] != "no" || actual[last - 1] != actual[last] {
+                unsettled.push(name);
+            }
             pairs += 1;
             steps += events.len();
         }
     }
     assert!(swift.next().is_none());
     println!("{pairs} pairs, {steps} steps, {} differences", gaps.len());
-    assert_eq!((pairs, steps), (16, 154));
-    assert_eq!(gaps, KNOWN);
+    assert_eq!((pairs, steps), (16, 164));
+    assert!(
+        unsettled.is_empty(),
+        "Rust has not settled in {unsettled:?}"
+    );
+    let new: Vec<_> = gaps
+        .iter()
+        .filter(|d| !KNOWN.contains(&d.as_str()))
+        .map(String::as_str)
+        .collect();
+    let gone: Vec<_> = KNOWN
+        .iter()
+        .copied()
+        .filter(|d| !gaps.iter().any(|g| g == d))
+        .collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "New or changed differences\n{}\nNo longer observed\n{}",
+        new.join("\n"),
+        gone.join("\n")
+    );
 }
