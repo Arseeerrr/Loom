@@ -1410,6 +1410,42 @@ ScrollView { List(spacing: 0) { for i in range(count) key i {
 }
 
 #[test]
+fn pie_badges_distinguish_the_same_text_in_different_styles() {
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        page::{Page, Surface},
+    };
+    let surface = Surface {
+        viewport: Size { width: 300., height: 200. },
+        reduces_motion: true,
+        ..Surface::default()
+    };
+    let documents = ["", r#", "weight": "bold""#, r##", "color": "#FF3B30""##].map(|extra| {
+        drawing_document(&format!(r##"
+state items = [["id": "a", "count": 1, "color": "#FF3B30", "badge": ["33%  ", ["text": "1.2 GB"{extra}]]]]
+PieChart(items, text: "").frame(width: 300, height: 200)
+"##))
+    });
+    let pages = documents.each_ref().map(|bytes| {
+        let mut page = Page::open_bytes(bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let event = Input::Hover { point: Point { x: 172., y: 160. }, leave_local: None, content_changed: false };
+        page.step_inputs(
+            &[], &[TimedInput { time: 0., event }], surface, &mut Lines, |_, _, _| Tap::default(),
+        ).unwrap();
+        page
+    });
+    let snapshots = pages.each_ref().map(|page| page.snapshot().unwrap());
+    let [plain, bold, red] = snapshots.each_ref().map(|snapshot| {
+        let scene = snapshot.display.drawing().unwrap();
+        let labels = scene.commands.iter().find_map(|cmd| cmd.pie_labels(snapshot.layout, scene)).unwrap();
+        assert_eq!(labels.bubbles[0].text, "33%  1.2 GB");
+        labels.bubbles[0]
+    });
+    assert_ne!(plain, bold);
+    assert_ne!(plain, red);
+}
+
+#[test]
 fn pie_chart_hover_click_badge_and_particles_match_swift() {
     use loom_compiler::{Options, libraries::Libraries};
     use loom_render::step_fills::{Label, StepFills};
