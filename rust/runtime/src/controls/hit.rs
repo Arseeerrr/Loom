@@ -538,7 +538,7 @@ impl HitWalk {
         instance: u32,
         p: Point,
     ) -> Option<Point> {
-        self.convert_point(tree, root, instance, p, true, |_| false)
+        self.convert_point(tree, root, instance, p, true, None, |_| false)
     }
 
     pub(super) fn press_point(
@@ -547,14 +547,17 @@ impl HitWalk {
         instance: u32,
         p: Point,
         hit: Option<Point>,
-    ) -> Option<Point> {
-        let flips = |id: u32| scene.targets[id as usize].control.mirrored;
+    ) -> Point {
         if let Some(local) = hit
-            && (scene.tree.poses.is_empty() || !scene.above(instance).any(flips))
+            && scene.tree.poses.is_empty()
         {
-            return Some(local);
+            return local;
         }
-        self.convert_point(&scene.tree, scene.root, instance, p, true, flips)
+        self.convert_point(&scene.tree, scene.root, instance, p, true, hit, |id| {
+            scene.targets[id as usize].control.mirrored
+        })
+        .or(hit)
+        .unwrap_or_default()
     }
 
     pub fn point_inside(
@@ -564,7 +567,7 @@ impl HitWalk {
         instance: u32,
         p: Point,
     ) -> Option<Point> {
-        self.convert_point(tree, root, instance, p, false, |_| false)
+        self.convert_point(tree, root, instance, p, false, None, |_| false)
     }
 
     fn convert_point(
@@ -574,6 +577,7 @@ impl HitWalk {
         instance: u32,
         mut p: Point,
         visible_only: bool,
+        mut hit: Option<Point>,
         flips: impl Fn(u32) -> bool,
     ) -> Option<Point> {
         self.ancestors.clear();
@@ -583,11 +587,17 @@ impl HitWalk {
             if visible_only && node.hidden {
                 return None;
             }
+            if hit.is_some() && node.pose.is_some() && flips(id) {
+                hit = None;
+            }
             self.ancestors.push(id);
             if id == root {
                 break;
             }
             id = node.parent.filter(|parent| *parent < id)?;
+        }
+        if hit.is_some() {
+            return hit;
         }
         for &i in self.ancestors.iter().rev() {
             let node = tree.nodes.get(i as usize)?;
