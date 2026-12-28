@@ -228,7 +228,8 @@ def report(rows):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare opening frames with the desktop Swift recorder.")
+    parser = argparse.ArgumentParser(description="Compare opening frames with the desktop Swift recorder. "
+                                     "GPUI's CPU host has no backdrop effects, so both sides draw without them.")
     parser.add_argument("swift", type=Path, help="loom-runtime-record built with LOOM_PIXEL_PROOF=1")
     parser.add_argument("native", type=Path, help="loom-proof-software built by native/build.py")
     args = parser.parse_args()
