@@ -18,6 +18,7 @@ pub struct SceneDrawing {
     layers: Vec<Layer>,
     pictures: Vec<Picture>,
     text: Vec<TextLine>,
+    pixels: Vec<PixelPicture>,
     shadows: Vec<Shadow>,
     glass: Vec<Glass>,
     backdrops: Vec<Backdrop>,
@@ -600,6 +601,22 @@ impl SceneDrawing {
                         }
                     }
                 }
+                Step::Pixels { shell, picture, frame } => {
+                    let source = scene.pixels.get(picture as usize).ok_or(Error::Index)?;
+                    let pixels = Command::Pixels(drawing.pixels.len() as u32);
+                    drawing.pixels.push(PixelPicture {
+                        frame,
+                        source: source.clone(),
+                    });
+                    if shell.frame == frame && shell.radii == [0.; 4] {
+                        pixels
+                    } else {
+                        let layer = drawing.layers.len() as u32;
+                        drawing.layers.push(clip(shell));
+                        following.push((at, pixels));
+                        Command::Group { layer, children: 1 }
+                    }
+                }
                 Step::Control {
                     kind: Kind::Scene3D,
                     frame,
@@ -1101,6 +1118,7 @@ impl SceneDrawing {
             programs: &self.programs,
             pictures: &self.pictures,
             text: &self.text,
+            pixels: &self.pixels,
             gradients: &self.gradients,
             stops: &self.stops,
             ..Default::default()

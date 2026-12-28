@@ -88,6 +88,12 @@ pub struct Picture {
     pub grows: f32,
 }
 
+#[derive(Debug)]
+pub struct PixelPicture {
+    pub frame: Frame,
+    pub source: std::sync::Arc<loom_runtime::display::Pixels>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Glass {
     pub shadow: bool,
@@ -170,6 +176,7 @@ pub enum Command {
     Shadow(u32),
     Text(u32),
     Picture(u32),
+    Pixels(u32),
     Glass(u32),
     Backdrop(u32),
     GradientPicture(u32),
@@ -187,6 +194,7 @@ pub struct DisplayList<'a> {
     pub shadows: &'a [Shadow],
     pub text: &'a [TextLine],
     pub pictures: &'a [Picture],
+    pub pixels: &'a [PixelPicture],
     pub sampling: crate::sampling::Sampling,
     pub glass: &'a [Glass],
     pub backdrops: &'a [Backdrop],
@@ -359,6 +367,9 @@ impl DisplayList<'_> {
                 Command::Picture(i) => {
                     let p = self.pictures.get(i as usize).ok_or(Error::Index)?;
                     p.valid()
+                }
+                Command::Pixels(i) => {
+                    frame_ok(self.pixels.get(i as usize).ok_or(Error::Index)?.frame)
                 }
                 Command::GradientPicture(i) => {
                     let p = self.gradients.get(i as usize).ok_or(Error::Index)?;
