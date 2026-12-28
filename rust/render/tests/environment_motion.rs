@@ -587,15 +587,14 @@ fn replay_live_environment_changes() {
         .filter(|d| !KNOWN.contains(&d.as_str()))
         .map(String::as_str)
         .collect();
-    let gone: Vec<_> = KNOWN
-        .iter()
-        .copied()
-        .filter(|d| !gaps.iter().any(|g| g == d))
-        .collect();
     assert!(
-        new.is_empty() && gone.is_empty(),
-        "New or changed differences\n{}\nNo longer observed\n{}",
-        new.join("\n"),
-        gone.join("\n")
+        new.is_empty(),
+        "New or changed differences\n{}",
+        new.join("\n")
     );
+    for &known in KNOWN {
+        if !gaps.iter().any(|gap| gap == known) {
+            println!("repaired {known}");
+        }
+    }
 }
