@@ -350,6 +350,41 @@ fn sample(
     }
 }
 
+#[test]
+fn a_fitted_picture_covers_the_edges_of_the_visible_rows_and_columns() {
+    let rows = r#"Image("probe").frame(width: 4, height: 3).contentMode("fit")"#;
+    let image = sample(rows, 1., 4., 3.).unwrap();
+    assert_eq!(
+        image.bgra(),
+        [
+            0, 0, 127, 127, 0, 127, 0, 127, 127, 0, 0, 127, 0, 0, 0, 0, 0, 128, 128, 128, 128, 128,
+            0, 128, 128, 0, 128, 128, 255, 255, 255, 255, 0, 64, 64, 64, 64, 64, 0, 64, 64, 0, 64,
+            64, 128, 128, 128, 128,
+        ]
+    );
+
+    let columns = r#"Image("probe").frame(width: 7, height: 2).contentMode("fit")"#;
+    let image = sample(columns, 1., 7., 2.).unwrap();
+    assert_eq!(
+        image.bgra(),
+        [
+            0, 0, 0, 0, 0, 0, 128, 128, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 64, 64, 64, 128, 128, 0, 128, 128, 0, 128, 128, 255, 255, 255,
+            255, 128, 128, 128, 128, 0, 0, 0, 0,
+        ]
+    );
+}
+
+#[test]
+fn both_edges_of_a_fitted_picture_can_fall_in_the_same_pixel() {
+    let tiny = r#"Image("probe").frame(width: 1, height: 1).contentMode("fit")"#;
+    assert_eq!(sample(tiny, 1., 1., 1.).unwrap().bgra(), [64, 48, 16, 96]);
+    assert_eq!(
+        sample(tiny, 2., 1., 1.).unwrap().bgra(),
+        [0, 64, 64, 127, 64, 0, 0, 64, 32, 64, 32, 64, 96, 64, 96, 96]
+    );
+}
+
 fn desktop_difference(actual: &[u8], reference: &mut &[u8]) -> String {
     let (page, rest) = reference.split_at(actual.len());
     *reference = rest;
