@@ -196,8 +196,12 @@ def report(rows):
     coverage = [sum(isinstance(item, Drawn) for item in results) for results in rows.values()]
     print(f"\n{len(rows)} pages, {coverage.count(len(COLUMNS))} drawn in every configuration, "
           f"{coverage.count(0)} never drawn, {sum(0 < n < len(COLUMNS) for n in coverage)} partial.")
-    print(f"{drawn}/{len(rows) * len(COLUMNS)} frames drawn, {len(worst)} different, "
-          f"{changed}/{total} pixels changed, largest channel difference {maximum}.\n")
+    print(f"{drawn}/{len(rows) * len(COLUMNS)} frames drawn, ", end="")
+    if drawn:
+        print(f"{len(worst)} different, {changed}/{total} pixels changed, "
+              f"largest channel difference {maximum}.\n")
+    else:
+        print("no pixels compared.\n")
     ordered = sorted(counts, key=lambda why: (-len(stopped[why]), -counts[why], why))
     labels = {why: f"R{i}" for i, why in enumerate(ordered, 1)}
     if ordered:

@@ -99,6 +99,8 @@ class SoftwareScreens(unittest.TestCase):
         self.assertIn("| second | R1", report)
         self.assertIn("first — photo:7", report)
         self.assertIn("second — icon.quote", report)
+        self.assertIn("0/18 frames drawn, no pixels compared.", report)
+        self.assertNotIn("0/0 pixels changed", report)
 
 
 if __name__ == "__main__":
