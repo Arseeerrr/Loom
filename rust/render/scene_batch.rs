@@ -3031,8 +3031,12 @@ impl Painter<'_> {
             && let Some(control) = self.scene.commands.get(range.end)
             && let Step::Control { kind: Kind::Segments, frame } = control.step
             && control.element == self.scene.commands[range.start].element
-            && let Some(color) = self.layout.and_then(|page| page.segment_plate(control.element))
+            && let Some(page) = self.layout
+            && let Some(color) = page.segment_plate(control.element)
         {
+            if page.paint(control.element).background.shown().is_some() {
+                return Ok(());
+            }
             return fill(batch, canvas, BoxShape { frame, radii: [(frame.height / 2.) as f32; 4], smooth: false }, color);
         }
         let mut panel = Quad::default();
